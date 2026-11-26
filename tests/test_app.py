@@ -4,7 +4,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QLabel, QPushButton
+from PySide6.QtWidgets import QLabel, QListWidgetItem, QPushButton
 
 from mugitus import __version__
 from mugitus.app import MainWindow, create_app
@@ -196,6 +196,27 @@ def test_changes_click_shows_files(  # type: ignore[no-untyped-def]
 
     list_files.assert_called_once_with(repo_dir)
     dialog_exec.assert_called_once()
+
+
+def test_open_changed_file_uses_desktop_services(  # type: ignore[no-untyped-def]
+    qtbot, db_factory: SessionFactory, tmp_path: Path
+) -> None:
+    repo_dir = tmp_path / "changed-file-repo"
+    repo_dir.mkdir()
+    target = repo_dir / "a.py"
+    target.write_text("print('hi')\n", encoding="utf-8")
+
+    with patch.object(MainWindow, "_poll_local_changes"):
+        window = MainWindow(session_factory=db_factory)
+    qtbot.addWidget(window)
+
+    item = QListWidgetItem("a.py")
+    with patch("mugitus.app.QDesktopServices.openUrl", return_value=True) as open_url:
+        window._open_changed_file(repo_dir, item)
+
+    open_url.assert_called_once()
+    opened = open_url.call_args.args[0]
+    assert Path(opened.toLocalFile()) == target.resolve()
 
 
 def test_changes_hidden_when_clean(qtbot, db_factory: SessionFactory, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]

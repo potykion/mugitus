@@ -5,8 +5,8 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QThreadPool, QTimer
-from PySide6.QtGui import QShowEvent
+from PySide6.QtCore import Qt, QThreadPool, QTimer, QUrl
+from PySide6.QtGui import QDesktopServices, QShowEvent
 from PySide6.QtWidgets import (
     QApplication,
     QDialog,
@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QListWidget,
+    QListWidgetItem,
     QMainWindow,
     QMessageBox,
     QPushButton,
@@ -273,12 +274,28 @@ class MainWindow(QMainWindow):
         dialog.resize(480, 360)
         layout = QVBoxLayout(dialog)
         listing = QListWidget(dialog)
+        listing.setToolTip("Double-click to open in the default editor")
         listing.addItems(files)
+        listing.itemActivated.connect(
+            lambda item, repo=path: self._open_changed_file(repo, item)
+        )
         layout.addWidget(listing)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         buttons.rejected.connect(dialog.reject)
         layout.addWidget(buttons)
         dialog.exec()
+
+    def _open_changed_file(self, repo_path: Path, item: QListWidgetItem) -> None:
+        """Open a changed file with the OS default application (e.g. VS Code)."""
+        relative = item.text().strip()
+        if not relative:
+            return
+        target = (repo_path / relative).resolve()
+        if not target.exists():
+            QMessageBox.warning(self, "Changes", f"File not found:\n{target}")
+            return
+        if not QDesktopServices.openUrl(QUrl.fromLocalFile(str(target))):
+            QMessageBox.warning(self, "Changes", f"Could not open:\n{target}")
 
     def _start_action(self, repo_id: int, action: str) -> None:
         row = self._rows.get(repo_id)
