@@ -70,3 +70,4 @@ Lockfile: `uv.lock` — всегда коммитить. Зависимости 
 2. Список репозиториев из SQLite
 3. Push / Pull с отображением числа коммитов ahead/behind
 4. Кнопка Check for Updates — `git fetch` + пересчёт счётчиков для всех репо
+5. Фоновый poll локальных uncommitted changes каждые 30 с (`fetch=False`, без busy UI)

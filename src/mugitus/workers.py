@@ -10,23 +10,32 @@ from mugitus.gitops.service import GitResult, fetch_status, pull, push
 
 
 class WorkerSignals(QObject):
-    status_ready = Signal(int, object)  # repo_id, RepoStatus
+    status_ready = Signal(int, object, bool)  # repo_id, RepoStatus, silent
     action_finished = Signal(int, object)  # repo_id, GitResult
 
 
 class StatusWorker(QRunnable):
-    def __init__(self, repo_id: int, path: Path, *, fetch: bool, signals: WorkerSignals) -> None:
+    def __init__(
+        self,
+        repo_id: int,
+        path: Path,
+        *,
+        fetch: bool,
+        signals: WorkerSignals,
+        silent: bool = False,
+    ) -> None:
         super().__init__()
         self.repo_id = repo_id
         self.path = path
         self.fetch = fetch
+        self.silent = silent
         self.signals = signals
         self.setAutoDelete(True)
 
     @Slot()
     def run(self) -> None:
         status = fetch_status(self.path, fetch=self.fetch)
-        self.signals.status_ready.emit(self.repo_id, status)
+        self.signals.status_ready.emit(self.repo_id, status, self.silent)
 
 
 class ActionWorker(QRunnable):

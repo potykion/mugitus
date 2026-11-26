@@ -24,7 +24,8 @@ def test_hex_to_colorref() -> None:
 
 
 def test_main_window_empty_state(qtbot, db_factory: SessionFactory) -> None:  # type: ignore[no-untyped-def]
-    window = MainWindow(session_factory=db_factory)
+    with patch.object(MainWindow, "_poll_local_changes"):
+        window = MainWindow(session_factory=db_factory)
     qtbot.addWidget(window)
 
     empty = window.findChild(QLabel, "emptyLabel")
@@ -33,6 +34,8 @@ def test_main_window_empty_state(qtbot, db_factory: SessionFactory) -> None:  # 
     assert window.windowTitle() == "Mugitus"
     assert window.findChild(QPushButton, "addRepoButton") is not None
     assert window.findChild(QPushButton, "checkUpdatesButton") is not None
+    assert window._local_poll_timer.isActive()
+    assert window._local_poll_timer.interval() == 30_000
 
 
 def test_create_app_with_temp_db(qtbot, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]

@@ -5,7 +5,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QThreadPool
+from PySide6.QtCore import Qt, QThreadPool, QTimer
 from PySide6.QtGui import QShowEvent
 from PySide6.QtWidgets import (
     QApplication,
@@ -32,6 +32,8 @@ from mugitus.theme import apply_theme
 from mugitus.widgets.repo_row import BusyAction, RepoRowWidget
 from mugitus.widgets.spinner import ButtonBusySpinner
 from mugitus.workers import ActionWorker, StatusWorker, WorkerSignals
+
+LOCAL_POLL_INTERVAL_MS = 30_000
 
 
 class MainWindow(QMainWindow):
@@ -111,7 +113,13 @@ class MainWindow(QMainWindow):
         self.add_button.clicked.connect(self._on_add_repository)
         self.check_button.clicked.connect(self._on_check_updates)
 
+        self._local_poll_timer = QTimer(self)
+        self._local_poll_timer.setInterval(LOCAL_POLL_INTERVAL_MS)
+        self._local_poll_timer.timeout.connect(self._poll_local_changes)
+
         self._reload_rows()
+        self._local_poll_timer.start()
+        self._poll_local_changes()
 
     def showEvent(self, event: QShowEvent) -> None:
         super().showEvent(event)
@@ -283,18 +291,41 @@ class MainWindow(QMainWindow):
         worker = ActionWorker(repo_id, Path(row.repo_path), action, self._signals)
         self._pool.start(worker)
 
-    def _start_status_check(self, repo_id: int, path: Path, *, fetch: bool) -> None:
-        worker = StatusWorker(repo_id, path, fetch=fetch, signals=self._signals)
+    def _poll_local_changes(self) -> None:
+        """Refresh local uncommitted counts without fetching remotes."""
+        if not self._rows or self._pending_checks > 0:
+            return
+        for repo_id, row in self._rows.items():
+            if row.is_busy:
+                continue
+            self._start_status_check(repo_id, Path(row.repo_path), fetch=False, silent=True)
+
+    def _start_status_check(
+        self,
+        repo_id: int,
+        path: Path,
+        *,
+        fetch: bool,
+        silent: bool = False,
+    ) -> None:
+        worker = StatusWorker(
+            repo_id,
+            path,
+            fetch=fetch,
+            signals=self._signals,
+            silent=silent,
+        )
         self._pool.start(worker)
 
-    def _on_status_ready(self, repo_id: int, status: object) -> None:
+    def _on_status_ready(self, repo_id: int, status: object, silent: bool = False) -> None:
         assert isinstance(status, RepoStatus)
         row = self._rows.get(repo_id)
         if row is None:
             return
 
         if status.error:
-            row.set_error(status.error)
+            if not silent:
+                row.set_error(status.error)
         else:
             row.clear_error()
 
@@ -308,6 +339,10 @@ class MainWindow(QMainWindow):
             )
 
         row.set_counts(ahead=status.ahead, behind=status.behind, changed=status.changed)
+
+        if silent:
+            return
+
         row.set_busy(False)
 
         if self._pending_checks > 0:
