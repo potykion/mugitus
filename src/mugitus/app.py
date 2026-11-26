@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QThreadPool
+from PySide6.QtGui import QShowEvent
 from PySide6.QtWidgets import (
     QApplication,
     QFileDialog,
@@ -22,6 +23,7 @@ from PySide6.QtWidgets import (
 
 from mugitus.db.session import SessionFactory, get_session, init_db
 from mugitus.db.store import add_repository, list_repositories, remove_repository, update_counts
+from mugitus.dwm import apply_caption_colors
 from mugitus.gitops.service import GitResult, RepoStatus, is_git_repo
 from mugitus.theme import apply_theme
 from mugitus.widgets.repo_row import RepoRowWidget
@@ -46,14 +48,14 @@ class MainWindow(QMainWindow):
         central = QWidget(self)
         central.setObjectName("centralRoot")
         layout = QVBoxLayout(central)
-        layout.setContentsMargins(20, 18, 20, 16)
-        layout.setSpacing(14)
+        layout.setContentsMargins(14, 10, 14, 10)
+        layout.setSpacing(8)
 
         header = QHBoxLayout()
-        header.setSpacing(12)
+        header.setSpacing(10)
 
         brand = QVBoxLayout()
-        brand.setSpacing(2)
+        brand.setSpacing(0)
         self.brand_title = QLabel("Mugitus")
         self.brand_title.setObjectName("brandTitle")
         self.brand_subtitle = QLabel("Keep local git repositories in sync")
@@ -62,7 +64,7 @@ class MainWindow(QMainWindow):
         brand.addWidget(self.brand_subtitle)
 
         toolbar = QHBoxLayout()
-        toolbar.setSpacing(8)
+        toolbar.setSpacing(6)
         self.add_button = QPushButton("Add Repository")
         self.add_button.setObjectName("addRepoButton")
         self.add_button.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -86,7 +88,7 @@ class MainWindow(QMainWindow):
         self.list_layout = QVBoxLayout(self.list_container)
         self.list_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
         self.list_layout.setContentsMargins(0, 0, 0, 0)
-        self.list_layout.setSpacing(10)
+        self.list_layout.setSpacing(6)
 
         self.repo_scroll = QScrollArea()
         self.repo_scroll.setObjectName("repoScroll")
@@ -105,6 +107,10 @@ class MainWindow(QMainWindow):
         self.check_button.clicked.connect(self._on_check_updates)
 
         self._reload_rows()
+
+    def showEvent(self, event: QShowEvent) -> None:
+        super().showEvent(event)
+        apply_caption_colors(self)
 
     def _reload_rows(self) -> None:
         while self.list_layout.count():

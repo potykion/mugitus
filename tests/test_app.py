@@ -9,11 +9,17 @@ from mugitus import __version__
 from mugitus.app import MainWindow, create_app
 from mugitus.db.session import SessionFactory
 from mugitus.db.store import add_repository, list_repositories
+from mugitus.dwm import hex_to_colorref
 from mugitus.gitops.service import RepoStatus
 
 
 def test_version() -> None:
     assert __version__ == "0.1.0"
+
+
+def test_hex_to_colorref() -> None:
+    assert hex_to_colorref("#eef2f6") == 0x00F6F2EE
+    assert hex_to_colorref("#0f172a") == 0x002A170F
 
 
 def test_main_window_empty_state(qtbot, db_factory: SessionFactory) -> None:  # type: ignore[no-untyped-def]
