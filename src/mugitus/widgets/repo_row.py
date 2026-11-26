@@ -32,11 +32,11 @@ class RepoRowWidget(QFrame):
         set_widget_role(self, "repoCard")
 
         root = QVBoxLayout(self)
-        root.setContentsMargins(12, 8, 12, 8)
-        root.setSpacing(4)
+        root.setContentsMargins(10, 6, 10, 6)
+        root.setSpacing(3)
 
         main = QHBoxLayout()
-        main.setSpacing(10)
+        main.setSpacing(8)
         main.setContentsMargins(0, 0, 0, 0)
 
         info = QVBoxLayout()
@@ -69,16 +69,19 @@ class RepoRowWidget(QFrame):
         info.addLayout(meta)
 
         buttons = QHBoxLayout()
-        buttons.setSpacing(6)
+        buttons.setSpacing(4)
         buttons.setContentsMargins(0, 0, 0, 0)
         self.pull_button = QPushButton()
         self.pull_button.setObjectName(f"pullButton_{repo_id}")
+        self.pull_button.setToolTip("Pull")
         set_widget_role(self.pull_button, "pullAction")
         self.push_button = QPushButton()
         self.push_button.setObjectName(f"pushButton_{repo_id}")
+        self.push_button.setToolTip("Push")
         set_widget_role(self.push_button, "pushAction")
         self.check_button = QPushButton("Check")
         self.check_button.setObjectName(f"checkButton_{repo_id}")
+        self.check_button.setToolTip("Check for updates")
         set_widget_role(self.check_button, "secondaryAction")
         self.remove_button = QPushButton("Remove")
         self.remove_button.setObjectName(f"removeButton_{repo_id}")
@@ -92,6 +95,7 @@ class RepoRowWidget(QFrame):
         ):
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             button.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+            button.setFixedHeight(26)
 
         buttons.addWidget(self.pull_button)
         buttons.addWidget(self.push_button)
@@ -118,8 +122,8 @@ class RepoRowWidget(QFrame):
         self.remove_button.clicked.connect(lambda: self.remove_clicked.emit(self.repo_id))
 
     def set_counts(self, *, ahead: int, behind: int, changed: int) -> None:
-        self.pull_button.setText(f"Pull  ↓ {behind}")
-        self.push_button.setText(f"Push  ↑ {ahead}")
+        self.pull_button.setText(f"Pull ↓ {behind}")
+        self.push_button.setText(f"Push ↑ {ahead}")
         set_has_commits(self.pull_button, behind > 0)
         set_has_commits(self.push_button, ahead > 0)
         if changed == 0:

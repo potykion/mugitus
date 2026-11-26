@@ -20,7 +20,7 @@ QStatusBar {
     background: #e8eef4;
     color: #64748b;
     border-top: 1px solid #d7dee8;
-    padding: 2px 8px;
+    padding: 4px 10px;
     font-size: 12px;
 }
 
@@ -93,8 +93,8 @@ QLabel[role="repoStatus"] {
 }
 
 QPushButton {
-    border-radius: 9px;
-    padding: 8px 14px;
+    border-radius: 6px;
+    padding: 4px 10px;
     font-weight: 600;
     border: 1px solid transparent;
 }
@@ -141,7 +141,9 @@ QPushButton[role="pullAction"] {
     background: #eff6ff;
     color: #1d4ed8;
     border: 1px solid #bfdbfe;
-    min-width: 78px;
+    padding: 2px 8px;
+    font-size: 12px;
+    min-width: 68px;
 }
 
 QPushButton[role="pullAction"]:hover {
@@ -163,7 +165,9 @@ QPushButton[role="pushAction"] {
     background: #f0fdfa;
     color: #0f766e;
     border: 1px solid #99f6e4;
-    min-width: 78px;
+    padding: 2px 8px;
+    font-size: 12px;
+    min-width: 68px;
 }
 
 QPushButton[role="pushAction"]:hover {
@@ -185,7 +189,9 @@ QPushButton[role="secondaryAction"] {
     background: #ffffff;
     color: #334155;
     border: 1px solid #cbd5e1;
-    min-width: 56px;
+    padding: 2px 8px;
+    font-size: 12px;
+    min-width: 44px;
 }
 
 QPushButton[role="secondaryAction"]:hover {
@@ -201,7 +207,8 @@ QPushButton[role="ghostDanger"] {
     background: transparent;
     color: #94a3b8;
     border: 1px solid transparent;
-    padding: 5px 8px;
+    padding: 2px 6px;
+    font-size: 12px;
 }
 
 QPushButton[role="ghostDanger"]:hover {

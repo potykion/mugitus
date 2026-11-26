@@ -77,8 +77,8 @@ def test_status_updates_counts(qtbot, db_factory: SessionFactory, tmp_path: Path
     window._on_status_ready(repo_id, status)
 
     row = window._rows[repo_id]
-    assert row.push_button.text() == "Push  ↑ 3"
-    assert row.pull_button.text() == "Pull  ↓ 2"
+    assert row.push_button.text() == "Push ↑ 3"
+    assert row.pull_button.text() == "Pull ↓ 2"
     assert row.changes_label.text() == "4 uncommitted files"
     assert row.check_button.text() == "Check"
 
