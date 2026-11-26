@@ -67,12 +67,13 @@ def test_status_updates_counts(qtbot, db_factory: SessionFactory, tmp_path: Path
     window = MainWindow(session_factory=db_factory)
     qtbot.addWidget(window)
 
-    status = RepoStatus(ahead=3, behind=2, branch="main", upstream="origin/main")
+    status = RepoStatus(ahead=3, behind=2, changed=4, branch="main", upstream="origin/main")
     window._on_status_ready(repo_id, status)
 
     row = window._rows[repo_id]
     assert row.push_button.text() == "Push  ↑ 3"
     assert row.pull_button.text() == "Pull  ↓ 2"
+    assert row.changes_label.text() == "4 uncommitted files"
     assert row.check_button.text() == "Check"
 
     with patch.object(window, "_start_status_check") as start_check:

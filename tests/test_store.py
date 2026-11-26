@@ -21,10 +21,11 @@ def test_add_list_update_remove(db_factory: SessionFactory, tmp_path: Path) -> N
         assert len(list_repositories(session)) == 1
 
     with get_session(db_factory) as session:
-        updated = update_counts(session, repo_id, ahead=4, behind=1)
+        updated = update_counts(session, repo_id, ahead=4, behind=1, changed=7)
         assert updated is not None
         assert updated.ahead_count == 4
         assert updated.behind_count == 1
+        assert updated.changed_count == 7
 
     with get_session(db_factory) as session:
         assert remove_repository(session, repo_id) is True

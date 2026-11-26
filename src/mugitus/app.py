@@ -119,17 +119,33 @@ class MainWindow(QMainWindow):
         with get_session(self._session_factory) as session:
             repos = list_repositories(session)
             snapshots = [
-                (repo.id, repo.name, repo.path, repo.ahead_count, repo.behind_count)
+                (
+                    repo.id,
+                    repo.name,
+                    repo.path,
+                    repo.ahead_count,
+                    repo.behind_count,
+                    repo.changed_count,
+                )
                 for repo in repos
             ]
 
-        for repo_id, name, path, ahead, behind in snapshots:
-            self._add_row(repo_id, name, path, ahead=ahead, behind=behind)
+        for repo_id, name, path, ahead, behind, changed in snapshots:
+            self._add_row(repo_id, name, path, ahead=ahead, behind=behind, changed=changed)
 
         self._update_empty_state()
 
-    def _add_row(self, repo_id: int, name: str, path: str, *, ahead: int, behind: int) -> None:
-        row = RepoRowWidget(repo_id, name, path, ahead=ahead, behind=behind)
+    def _add_row(
+        self,
+        repo_id: int,
+        name: str,
+        path: str,
+        *,
+        ahead: int,
+        behind: int,
+        changed: int,
+    ) -> None:
+        row = RepoRowWidget(repo_id, name, path, ahead=ahead, behind=behind, changed=changed)
         row.pull_clicked.connect(self._on_pull)
         row.push_clicked.connect(self._on_push)
         row.check_clicked.connect(self._on_check_one)
@@ -159,19 +175,20 @@ class MainWindow(QMainWindow):
 
         with get_session(self._session_factory) as session:
             repo = add_repository(session, path)
-            repo_id, name, repo_path, ahead, behind = (
+            repo_id, name, repo_path, ahead, behind, changed = (
                 repo.id,
                 repo.name,
                 repo.path,
                 repo.ahead_count,
                 repo.behind_count,
+                repo.changed_count,
             )
 
         if repo_id in self._rows:
             self.statusBar().showMessage(f"Already added: {name}", 4000)
             return
 
-        self._add_row(repo_id, name, repo_path, ahead=ahead, behind=behind)
+        self._add_row(repo_id, name, repo_path, ahead=ahead, behind=behind, changed=changed)
         self._update_empty_state()
         self.statusBar().showMessage(f"Added {name}", 4000)
         self._start_status_check(repo_id, Path(repo_path), fetch=True)
@@ -241,9 +258,15 @@ class MainWindow(QMainWindow):
             row.clear_error()
 
         with get_session(self._session_factory) as session:
-            update_counts(session, repo_id, ahead=status.ahead, behind=status.behind)
+            update_counts(
+                session,
+                repo_id,
+                ahead=status.ahead,
+                behind=status.behind,
+                changed=status.changed,
+            )
 
-        row.set_counts(ahead=status.ahead, behind=status.behind)
+        row.set_counts(ahead=status.ahead, behind=status.behind, changed=status.changed)
         row.set_busy(False)
 
         if self._pending_checks > 0:
@@ -267,8 +290,14 @@ class MainWindow(QMainWindow):
         status = result.status
         if status is not None:
             with get_session(self._session_factory) as session:
-                update_counts(session, repo_id, ahead=status.ahead, behind=status.behind)
-            row.set_counts(ahead=status.ahead, behind=status.behind)
+                update_counts(
+                    session,
+                    repo_id,
+                    ahead=status.ahead,
+                    behind=status.behind,
+                    changed=status.changed,
+                )
+            row.set_counts(ahead=status.ahead, behind=status.behind, changed=status.changed)
             if status.error:
                 row.set_error(status.error)
             else:

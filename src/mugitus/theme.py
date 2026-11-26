@@ -20,7 +20,7 @@ QStatusBar {
     background: #e8eef4;
     color: #64748b;
     border-top: 1px solid #d7dee8;
-    padding: 4px 10px;
+    padding: 2px 8px;
     font-size: 12px;
 }
 
@@ -73,6 +73,16 @@ QLabel[role="repoPath"] {
     color: #64748b;
 }
 
+QLabel[role="repoChanges"] {
+    font-size: 12px;
+    font-weight: 600;
+    color: #64748b;
+}
+
+QLabel[role="repoChanges"][hasCommits="true"] {
+    color: #b45309;
+}
+
 QLabel[role="repoStatus"] {
     font-size: 12px;
     color: #b45309;
@@ -99,7 +109,7 @@ QPushButton#addRepoButton {
     background: #0f766e;
     color: #ffffff;
     border-color: #0f766e;
-    padding: 9px 16px;
+    padding: 6px 12px;
 }
 
 QPushButton#addRepoButton:hover {
@@ -115,7 +125,7 @@ QPushButton#checkUpdatesButton {
     background: #ffffff;
     color: #334155;
     border: 1px solid #cbd5e1;
-    padding: 9px 16px;
+    padding: 6px 12px;
 }
 
 QPushButton#checkUpdatesButton:hover {
@@ -131,7 +141,7 @@ QPushButton[role="pullAction"] {
     background: #eff6ff;
     color: #1d4ed8;
     border: 1px solid #bfdbfe;
-    min-width: 92px;
+    min-width: 78px;
 }
 
 QPushButton[role="pullAction"]:hover {
@@ -153,7 +163,7 @@ QPushButton[role="pushAction"] {
     background: #f0fdfa;
     color: #0f766e;
     border: 1px solid #99f6e4;
-    min-width: 92px;
+    min-width: 78px;
 }
 
 QPushButton[role="pushAction"]:hover {
@@ -175,7 +185,7 @@ QPushButton[role="secondaryAction"] {
     background: #ffffff;
     color: #334155;
     border: 1px solid #cbd5e1;
-    min-width: 72px;
+    min-width: 56px;
 }
 
 QPushButton[role="secondaryAction"]:hover {
@@ -191,7 +201,7 @@ QPushButton[role="ghostDanger"] {
     background: transparent;
     color: #94a3b8;
     border: 1px solid transparent;
-    padding: 8px 12px;
+    padding: 5px 8px;
 }
 
 QPushButton[role="ghostDanger"]:hover {

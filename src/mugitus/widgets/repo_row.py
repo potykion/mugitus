@@ -22,6 +22,7 @@ class RepoRowWidget(QFrame):
         *,
         ahead: int = 0,
         behind: int = 0,
+        changed: int = 0,
         parent: QFrame | None = None,
     ) -> None:
         super().__init__(parent)
@@ -31,8 +32,16 @@ class RepoRowWidget(QFrame):
         set_widget_role(self, "repoCard")
 
         root = QVBoxLayout(self)
-        root.setContentsMargins(16, 14, 16, 14)
-        root.setSpacing(8)
+        root.setContentsMargins(12, 8, 12, 8)
+        root.setSpacing(4)
+
+        main = QHBoxLayout()
+        main.setSpacing(10)
+        main.setContentsMargins(0, 0, 0, 0)
+
+        info = QVBoxLayout()
+        info.setSpacing(1)
+        info.setContentsMargins(0, 0, 0, 0)
 
         self.name_label = QLabel(name)
         self.name_label.setObjectName(f"repoName_{repo_id}")
@@ -40,16 +49,28 @@ class RepoRowWidget(QFrame):
 
         self.path_label = QLabel(path)
         self.path_label.setObjectName(f"repoPath_{repo_id}")
-        self.path_label.setWordWrap(True)
+        self.path_label.setWordWrap(False)
+        self.path_label.setToolTip(path)
+        self.path_label.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         set_widget_role(self.path_label, "repoPath")
 
-        self.status_label = QLabel("")
-        self.status_label.setObjectName(f"repoStatus_{repo_id}")
-        self.status_label.setWordWrap(True)
-        set_widget_role(self.status_label, "repoStatus")
+        meta = QHBoxLayout()
+        meta.setSpacing(8)
+        meta.setContentsMargins(0, 0, 0, 0)
+
+        self.changes_label = QLabel("")
+        self.changes_label.setObjectName(f"repoChanges_{repo_id}")
+        set_widget_role(self.changes_label, "repoChanges")
+
+        meta.addWidget(self.path_label, stretch=1)
+        meta.addWidget(self.changes_label)
+
+        info.addWidget(self.name_label)
+        info.addLayout(meta)
 
         buttons = QHBoxLayout()
-        buttons.setSpacing(8)
+        buttons.setSpacing(6)
+        buttons.setContentsMargins(0, 0, 0, 0)
         self.pull_button = QPushButton()
         self.pull_button.setObjectName(f"pullButton_{repo_id}")
         set_widget_role(self.pull_button, "pullAction")
@@ -75,15 +96,20 @@ class RepoRowWidget(QFrame):
         buttons.addWidget(self.pull_button)
         buttons.addWidget(self.push_button)
         buttons.addWidget(self.check_button)
-        buttons.addStretch(1)
         buttons.addWidget(self.remove_button)
 
-        root.addWidget(self.name_label)
-        root.addWidget(self.path_label)
-        root.addWidget(self.status_label)
-        root.addLayout(buttons)
+        main.addLayout(info, stretch=1)
+        main.addLayout(buttons)
 
-        self.set_counts(ahead=ahead, behind=behind)
+        self.status_label = QLabel("")
+        self.status_label.setObjectName(f"repoStatus_{repo_id}")
+        self.status_label.setWordWrap(True)
+        set_widget_role(self.status_label, "repoStatus")
+
+        root.addLayout(main)
+        root.addWidget(self.status_label)
+
+        self.set_counts(ahead=ahead, behind=behind, changed=changed)
         self.clear_error()
 
         self.pull_button.clicked.connect(lambda: self.pull_clicked.emit(self.repo_id))
@@ -91,11 +117,18 @@ class RepoRowWidget(QFrame):
         self.check_button.clicked.connect(lambda: self.check_clicked.emit(self.repo_id))
         self.remove_button.clicked.connect(lambda: self.remove_clicked.emit(self.repo_id))
 
-    def set_counts(self, *, ahead: int, behind: int) -> None:
+    def set_counts(self, *, ahead: int, behind: int, changed: int) -> None:
         self.pull_button.setText(f"Pull  ↓ {behind}")
         self.push_button.setText(f"Push  ↑ {ahead}")
         set_has_commits(self.pull_button, behind > 0)
         set_has_commits(self.push_button, ahead > 0)
+        if changed == 0:
+            self.changes_label.setText("Clean working tree")
+        elif changed == 1:
+            self.changes_label.setText("1 uncommitted file")
+        else:
+            self.changes_label.setText(f"{changed} uncommitted files")
+        set_has_commits(self.changes_label, changed > 0)
 
     def set_busy(self, busy: bool) -> None:
         self.pull_button.setEnabled(not busy)

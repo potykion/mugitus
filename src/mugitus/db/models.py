@@ -24,6 +24,7 @@ class Repository(Base):
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     ahead_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     behind_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    changed_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_utcnow
     )

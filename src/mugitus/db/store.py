@@ -39,11 +39,19 @@ def remove_repository(session: Session, repo_id: int) -> bool:
     return True
 
 
-def update_counts(session: Session, repo_id: int, *, ahead: int, behind: int) -> Repository | None:
+def update_counts(
+    session: Session,
+    repo_id: int,
+    *,
+    ahead: int,
+    behind: int,
+    changed: int,
+) -> Repository | None:
     repo = session.get(Repository, repo_id)
     if repo is None:
         return None
     repo.ahead_count = ahead
     repo.behind_count = behind
+    repo.changed_count = changed
     session.flush()
     return repo

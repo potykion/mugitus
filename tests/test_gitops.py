@@ -20,6 +20,11 @@ def test_fetch_status_counts() -> None:
     responses = {
         ("fetch", "--prune"): MagicMock(returncode=0, stdout="", stderr=""),
         ("rev-parse", "--abbrev-ref", "HEAD"): MagicMock(returncode=0, stdout="main\n", stderr=""),
+        ("status", "--porcelain", "-uall"): MagicMock(
+            returncode=0,
+            stdout=" M tracked.txt\n?? new_file.txt\nA  staged.txt\n",
+            stderr="",
+        ),
         ("rev-parse", "--abbrev-ref", "@{upstream}"): MagicMock(
             returncode=0, stdout="origin/main\n", stderr=""
         ),
@@ -40,6 +45,7 @@ def test_fetch_status_counts() -> None:
 
     assert status.ahead == 2
     assert status.behind == 5
+    assert status.changed == 3
     assert status.branch == "main"
     assert status.upstream == "origin/main"
     assert status.error is None
@@ -60,6 +66,8 @@ def test_pull_success() -> None:
             return MagicMock(returncode=0, stdout="Already up to date.\n", stderr="")
         if args == ("rev-parse", "--abbrev-ref", "HEAD"):
             return MagicMock(returncode=0, stdout="main\n", stderr="")
+        if args == ("status", "--porcelain", "-uall"):
+            return MagicMock(returncode=0, stdout="", stderr="")
         if args == ("rev-parse", "--abbrev-ref", "@{upstream}"):
             return MagicMock(returncode=0, stdout="origin/main\n", stderr="")
         if args[0] == "rev-list":
@@ -71,6 +79,7 @@ def test_pull_success() -> None:
     assert result.ok is True
     assert result.status is not None
     assert result.status.ahead == 0
+    assert result.status.changed == 0
 
 
 def test_git_missing_executable(tmp_path: Path) -> None:

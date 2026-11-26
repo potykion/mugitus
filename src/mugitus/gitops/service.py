@@ -17,6 +17,7 @@ class GitError(Exception):
 class RepoStatus:
     ahead: int
     behind: int
+    changed: int
     branch: str | None
     upstream: str | None
     error: str | None = None
@@ -37,21 +38,33 @@ def is_git_repo(path: Path) -> bool:
 
 
 def fetch_status(path: Path, *, fetch: bool = True) -> RepoStatus:
-    """Optionally fetch, then return ahead/behind relative to upstream."""
+    """Optionally fetch, then return ahead/behind/changed relative to upstream."""
     try:
         if fetch:
             _run(["fetch", "--prune"], path)
         branch = _run(["rev-parse", "--abbrev-ref", "HEAD"], path).stdout.strip() or None
+        changed = _changed_count(path)
         upstream = _upstream(path)
         if upstream is None:
             return RepoStatus(
-                ahead=0, behind=0, branch=branch, upstream=None, error="No upstream branch"
+                ahead=0,
+                behind=0,
+                changed=changed,
+                branch=branch,
+                upstream=None,
+                error="No upstream branch",
             )
         ahead = _count(path, f"{upstream}..HEAD")
         behind = _count(path, f"HEAD..{upstream}")
-        return RepoStatus(ahead=ahead, behind=behind, branch=branch, upstream=upstream)
+        return RepoStatus(
+            ahead=ahead,
+            behind=behind,
+            changed=changed,
+            branch=branch,
+            upstream=upstream,
+        )
     except GitError as exc:
-        return RepoStatus(ahead=0, behind=0, branch=None, upstream=None, error=str(exc))
+        return RepoStatus(ahead=0, behind=0, changed=0, branch=None, upstream=None, error=str(exc))
 
 
 def push(path: Path) -> GitResult:
@@ -85,6 +98,12 @@ def _upstream(path: Path) -> str | None:
 def _count(path: Path, revision_range: str) -> int:
     output = _run(["rev-list", "--count", revision_range], path).stdout.strip()
     return int(output or "0")
+
+
+def _changed_count(path: Path) -> int:
+    """Count uncommitted paths, including untracked files."""
+    output = _run(["status", "--porcelain", "-uall"], path).stdout
+    return sum(1 for line in output.splitlines() if line.strip())
 
 
 def _run(
