@@ -2,6 +2,8 @@
 
 Desktop-приложение на **Python + PySide6** для синхронизации нескольких git-репозиториев.
 
+![Mugitus screenshot](assets/screenshot.png)
+
 Сейчас: Hello World GUI, инфраструктура (`uv`, `ruff`, `mypy`, `pytest`) и сборка Windows `.exe` через GitHub Actions.
 
 ## Скачать latest
