@@ -41,7 +41,8 @@ def apply_caption_colors(
     if sys.platform != "win32":
         return False
 
-    from ctypes import byref, c_int, sizeof, windll
+    import ctypes
+    from ctypes import byref, c_int, sizeof
     from ctypes.wintypes import DWORD, HWND
 
     hwnd = HWND(int(widget.winId()))
@@ -55,7 +56,8 @@ def apply_caption_colors(
         (_DWMWA_TEXT_COLOR, hex_to_colorref(text)),
     )
 
-    dwm = windll.dwmapi
+    # WinDLL (not windll) so mypy on non-Windows CI accepts the import.
+    dwm = ctypes.WinDLL("dwmapi")
     ok = True
     for attribute, color in attributes:
         value = DWORD(color)
