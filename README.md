@@ -25,6 +25,7 @@ uv run mugitus
 uv run python -m mugitus
 ```
 
+Локально также: `run.bat`.
 ## QA
 
 ```bash
