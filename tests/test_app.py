@@ -36,7 +36,8 @@ def test_main_window_empty_state(qtbot, db_factory: SessionFactory) -> None:  # 
 
 
 def test_create_app_with_temp_db(qtbot, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
-    _app, window = create_app([], db_path=tmp_path / "app.db")
+    with patch.object(MainWindow, "_poll_local_changes"):
+        _app, window = create_app([], db_path=tmp_path / "app.db")
     qtbot.addWidget(window)
     assert window.findChild(QLabel, "emptyLabel") is not None
 
@@ -45,7 +46,8 @@ def test_add_repository_via_dialog(qtbot, db_factory: SessionFactory, tmp_path: 
     repo_dir = tmp_path / "demo-repo"
     repo_dir.mkdir()
 
-    window = MainWindow(session_factory=db_factory)
+    with patch.object(MainWindow, "_poll_local_changes"):
+        window = MainWindow(session_factory=db_factory)
     qtbot.addWidget(window)
 
     with (
@@ -71,7 +73,8 @@ def test_status_updates_counts(qtbot, db_factory: SessionFactory, tmp_path: Path
         repo_id = repo.id
         session.commit()
 
-    window = MainWindow(session_factory=db_factory)
+    with patch.object(MainWindow, "_poll_local_changes"):
+        window = MainWindow(session_factory=db_factory)
     qtbot.addWidget(window)
 
     status = RepoStatus(ahead=3, behind=2, changed=4, branch="main", upstream="origin/main")
@@ -80,7 +83,8 @@ def test_status_updates_counts(qtbot, db_factory: SessionFactory, tmp_path: Path
     row = window._rows[repo_id]
     assert row.push_button.text() == "Push ↑ 3"
     assert row.pull_button.text() == "Pull ↓ 2"
-    assert row.changes_label.text() == "4 changes"
+    assert row.changes_button.text() == "4 changes"
+    assert not row.changes_button.isHidden()
     assert row.check_button.text() == "Check"
 
     with patch.object(window, "_start_status_check") as start_check:
@@ -98,6 +102,49 @@ def test_status_updates_counts(qtbot, db_factory: SessionFactory, tmp_path: Path
         assert window._check_spinner.busy is False
 
 
+def test_local_poll_checks_without_fetch(
+    qtbot, db_factory: SessionFactory, tmp_path: Path
+) -> None:  # type: ignore[no-untyped-def]
+    repo_dir = tmp_path / "poll-repo"
+    repo_dir.mkdir()
+    with db_factory() as session:
+        repo = add_repository(session, repo_dir)
+        repo_id = repo.id
+        session.commit()
+
+    with patch.object(MainWindow, "_poll_local_changes"):
+        window = MainWindow(session_factory=db_factory)
+    qtbot.addWidget(window)
+
+    with patch.object(window, "_start_status_check") as start_check:
+        window._poll_local_changes()
+
+    start_check.assert_called_once_with(
+        repo_id, repo_dir, fetch=False, silent=True
+    )
+
+    row = window._rows[repo_id]
+    row.set_busy(True, action="pull")
+    window._pending_checks = 1
+    with patch.object(window, "_start_status_check") as start_check:
+        window._poll_local_changes()
+    start_check.assert_not_called()
+
+    window._pending_checks = 0
+    with patch.object(window, "_start_status_check") as start_check:
+        window._poll_local_changes()
+    start_check.assert_not_called()
+
+    row.set_busy(False)
+    status = RepoStatus(ahead=1, behind=0, changed=5, branch="main", upstream="origin/main")
+    window._pending_checks = 1
+    window._check_spinner.start(keep_text=True)
+    window._on_status_ready(repo_id, status, silent=True)
+    assert window._pending_checks == 1
+    assert window._check_spinner.busy is True
+    assert row.changes_button.text() == "5 changes"
+
+
 def test_path_click_opens_file_manager(qtbot, db_factory: SessionFactory, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
     repo_dir = tmp_path / "open-repo"
     repo_dir.mkdir()
@@ -106,7 +153,8 @@ def test_path_click_opens_file_manager(qtbot, db_factory: SessionFactory, tmp_pa
         repo_id = repo.id
         session.commit()
 
-    window = MainWindow(session_factory=db_factory)
+    with patch.object(MainWindow, "_poll_local_changes"):
+        window = MainWindow(session_factory=db_factory)
     qtbot.addWidget(window)
     row = window._rows[repo_id]
 
@@ -118,7 +166,9 @@ def test_path_click_opens_file_manager(qtbot, db_factory: SessionFactory, tmp_pa
     assert Path(opened.toLocalFile()) == repo_dir
 
 
-def test_changes_click_shows_uncommitted_files(qtbot, db_factory: SessionFactory, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+def test_changes_click_shows_files(  # type: ignore[no-untyped-def]
+    qtbot, db_factory: SessionFactory, tmp_path: Path
+) -> None:
     repo_dir = tmp_path / "dirty-repo"
     repo_dir.mkdir()
     with db_factory() as session:
@@ -126,7 +176,8 @@ def test_changes_click_shows_uncommitted_files(qtbot, db_factory: SessionFactory
         repo_id = repo.id
         session.commit()
 
-    window = MainWindow(session_factory=db_factory)
+    with patch.object(MainWindow, "_poll_local_changes"):
+        window = MainWindow(session_factory=db_factory)
     qtbot.addWidget(window)
     window._on_status_ready(
         repo_id,
@@ -138,13 +189,13 @@ def test_changes_click_shows_uncommitted_files(qtbot, db_factory: SessionFactory
         patch("mugitus.app.list_changed_files", return_value=["a.py", "b.py"]) as list_files,
         patch("mugitus.app.QDialog.exec", return_value=0) as dialog_exec,
     ):
-        qtbot.mouseClick(row.changes_label, Qt.MouseButton.LeftButton)
+        qtbot.mouseClick(row.changes_button, Qt.MouseButton.LeftButton)
 
     list_files.assert_called_once_with(repo_dir)
     dialog_exec.assert_called_once()
 
 
-def test_changes_click_ignored_when_clean(qtbot, db_factory: SessionFactory, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+def test_changes_hidden_when_clean(qtbot, db_factory: SessionFactory, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
     repo_dir = tmp_path / "clean-repo"
     repo_dir.mkdir()
     with db_factory() as session:
@@ -152,11 +203,12 @@ def test_changes_click_ignored_when_clean(qtbot, db_factory: SessionFactory, tmp
         repo_id = repo.id
         session.commit()
 
-    window = MainWindow(session_factory=db_factory)
+    with patch.object(MainWindow, "_poll_local_changes"):
+        window = MainWindow(session_factory=db_factory)
     qtbot.addWidget(window)
     row = window._rows[repo_id]
 
+    assert row.changes_button.isHidden()
     with patch("mugitus.app.list_changed_files") as list_files:
-        qtbot.mouseClick(row.changes_label, Qt.MouseButton.LeftButton)
-
+        row.changes_button.click()
     list_files.assert_not_called()

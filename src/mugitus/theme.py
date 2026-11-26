@@ -73,17 +73,6 @@ QLabel[role="repoPath"] {
     color: #64748b;
 }
 
-QLabel[role="repoChanges"] {
-    font-size: 12px;
-    font-weight: 600;
-    color: #64748b;
-}
-
-QLabel[role="repoChanges"][hasCommits="true"] {
-    color: #b45309;
-    text-decoration: underline;
-}
-
 QLabel[role="repoStatus"] {
     font-size: 12px;
     color: #b45309;
@@ -136,6 +125,24 @@ QPushButton#checkUpdatesButton:hover {
 
 QPushButton#checkUpdatesButton:pressed {
     background: #e2e8f0;
+}
+
+QPushButton[role="changesAction"] {
+    background: #fff7ed;
+    color: #b45309;
+    border: 1px solid #fed7aa;
+    padding: 2px 8px;
+    font-size: 12px;
+    min-width: 68px;
+}
+
+QPushButton[role="changesAction"]:hover {
+    background: #ffedd5;
+    border-color: #fdba74;
+}
+
+QPushButton[role="changesAction"]:pressed {
+    background: #fed7aa;
 }
 
 QPushButton[role="pullAction"] {

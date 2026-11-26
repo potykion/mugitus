@@ -133,6 +133,7 @@ class RepoRowWidget(QFrame):
         self.set_counts(ahead=ahead, behind=behind, changed=changed)
         self.clear_error()
 
+        self.changes_button.clicked.connect(self._on_changes_button_clicked)
         self.pull_button.clicked.connect(lambda: self.pull_clicked.emit(self.repo_id))
         self.push_button.clicked.connect(lambda: self.push_clicked.emit(self.repo_id))
         self.check_button.clicked.connect(lambda: self.check_clicked.emit(self.repo_id))
@@ -160,16 +161,6 @@ class RepoRowWidget(QFrame):
                     QDesktopServices.openUrl(QUrl.fromLocalFile(self._repo_path))
                     return True
 
-        if (
-            watched is self.changes_label
-            and event.type() == QEvent.Type.MouseButtonRelease
-            and self._changed > 0
-        ):
-            mouse_event = event if isinstance(event, QMouseEvent) else None
-            if mouse_event is not None and mouse_event.button() == Qt.MouseButton.LeftButton:
-                self.changes_clicked.emit(self.repo_id)
-                return True
-
         return super().eventFilter(watched, event)
 
     def set_counts(self, *, ahead: int, behind: int, changed: int) -> None:
@@ -179,18 +170,18 @@ class RepoRowWidget(QFrame):
         set_has_commits(self.pull_button, behind > 0)
         set_has_commits(self.push_button, ahead > 0)
         if changed == 0:
-            self.changes_label.setText("Clean working tree")
-            self.changes_label.setCursor(Qt.CursorShape.ArrowCursor)
-            self.changes_label.setToolTip("")
+            self.changes_button.setText("")
+            self.changes_button.setVisible(False)
         elif changed == 1:
-            self.changes_label.setText("1 change")
-            self.changes_label.setCursor(Qt.CursorShape.PointingHandCursor)
-            self.changes_label.setToolTip("Click to show changes")
+            self.changes_button.setText("1 change")
+            self.changes_button.setVisible(True)
         else:
-            self.changes_label.setText(f"{changed} changes")
-            self.changes_label.setCursor(Qt.CursorShape.PointingHandCursor)
-            self.changes_label.setToolTip("Click to show changes")
-        set_has_commits(self.changes_label, changed > 0)
+            self.changes_button.setText(f"{changed} changes")
+            self.changes_button.setVisible(True)
+
+    def _on_changes_button_clicked(self) -> None:
+        if self._changed > 0:
+            self.changes_clicked.emit(self.repo_id)
 
     @property
     def is_busy(self) -> bool:
