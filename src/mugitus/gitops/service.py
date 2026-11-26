@@ -1,0 +1,112 @@
+"""Thin wrapper around system git via subprocess."""
+
+from __future__ import annotations
+
+import subprocess
+from dataclasses import dataclass
+from pathlib import Path
+
+
+class GitError(Exception):
+    def __init__(self, message: str, *, stderr: str = "") -> None:
+        super().__init__(message)
+        self.stderr = stderr
+
+
+@dataclass(frozen=True)
+class RepoStatus:
+    ahead: int
+    behind: int
+    branch: str | None
+    upstream: str | None
+    error: str | None = None
+
+
+@dataclass(frozen=True)
+class GitResult:
+    ok: bool
+    message: str
+    status: RepoStatus | None = None
+
+
+def is_git_repo(path: Path) -> bool:
+    if not path.is_dir():
+        return False
+    result = _run(["rev-parse", "--is-inside-work-tree"], path, check=False)
+    return result.returncode == 0 and result.stdout.strip() == "true"
+
+
+def fetch_status(path: Path, *, fetch: bool = True) -> RepoStatus:
+    """Optionally fetch, then return ahead/behind relative to upstream."""
+    try:
+        if fetch:
+            _run(["fetch", "--prune"], path)
+        branch = _run(["rev-parse", "--abbrev-ref", "HEAD"], path).stdout.strip() or None
+        upstream = _upstream(path)
+        if upstream is None:
+            return RepoStatus(
+                ahead=0, behind=0, branch=branch, upstream=None, error="No upstream branch"
+            )
+        ahead = _count(path, f"{upstream}..HEAD")
+        behind = _count(path, f"HEAD..{upstream}")
+        return RepoStatus(ahead=ahead, behind=behind, branch=branch, upstream=upstream)
+    except GitError as exc:
+        return RepoStatus(ahead=0, behind=0, branch=None, upstream=None, error=str(exc))
+
+
+def push(path: Path) -> GitResult:
+    try:
+        result = _run(["push"], path)
+        status = fetch_status(path, fetch=False)
+        message = result.stderr.strip() or result.stdout.strip() or "Push completed"
+        return GitResult(ok=True, message=message, status=status)
+    except GitError as exc:
+        return GitResult(ok=False, message=str(exc) or exc.stderr)
+
+
+def pull(path: Path) -> GitResult:
+    try:
+        result = _run(["pull", "--ff-only"], path)
+        status = fetch_status(path, fetch=False)
+        message = result.stdout.strip() or result.stderr.strip() or "Pull completed"
+        return GitResult(ok=True, message=message, status=status)
+    except GitError as exc:
+        return GitResult(ok=False, message=str(exc) or exc.stderr)
+
+
+def _upstream(path: Path) -> str | None:
+    result = _run(["rev-parse", "--abbrev-ref", "@{upstream}"], path, check=False)
+    if result.returncode != 0:
+        return None
+    value = result.stdout.strip()
+    return value or None
+
+
+def _count(path: Path, revision_range: str) -> int:
+    output = _run(["rev-list", "--count", revision_range], path).stdout.strip()
+    return int(output or "0")
+
+
+def _run(
+    args: list[str],
+    cwd: Path,
+    *,
+    check: bool = True,
+) -> subprocess.CompletedProcess[str]:
+    try:
+        completed = subprocess.run(
+            ["git", *args],
+            cwd=cwd,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+        )
+    except FileNotFoundError as exc:
+        raise GitError("git executable not found on PATH") from exc
+
+    if check and completed.returncode != 0:
+        detail = (completed.stderr or completed.stdout or "git command failed").strip()
+        raise GitError(detail, stderr=completed.stderr.strip())
+    return completed

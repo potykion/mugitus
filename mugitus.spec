@@ -1,12 +1,19 @@
 # -*- mode: python ; coding: utf-8 -*-
 """PyInstaller spec for mugitus one-file Windows build."""
 
+from PyInstaller.utils.hooks import collect_all
+
+alembic_datas, alembic_binaries, alembic_hiddenimports = collect_all("alembic")
+
 a = Analysis(
     ["src/mugitus/__main__.py"],
     pathex=["src"],
-    binaries=[],
-    datas=[],
-    hiddenimports=[],
+    binaries=alembic_binaries,
+    datas=alembic_datas
+    + [
+        ("src/mugitus/alembic", "mugitus/alembic"),
+    ],
+    hiddenimports=alembic_hiddenimports,
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],

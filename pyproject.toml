@@ -5,7 +5,9 @@ description = "Desktop app for syncing multiple git repositories"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
+    "alembic>=1.20.1",
     "pyside6>=6.12.0",
+    "sqlalchemy>=2.1.9",
 ]
 
 [project.scripts]
@@ -40,6 +42,10 @@ files = ["src", "tests"]
 
 [[tool.mypy.overrides]]
 module = ["PySide6.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = ["alembic", "alembic.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

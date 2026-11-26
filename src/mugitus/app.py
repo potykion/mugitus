@@ -3,33 +3,254 @@
 from __future__ import annotations
 
 import sys
+from pathlib import Path
 
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QApplication, QLabel, QMainWindow, QVBoxLayout, QWidget
+from PySide6.QtCore import Qt, QThreadPool
+from PySide6.QtWidgets import (
+    QApplication,
+    QFileDialog,
+    QHBoxLayout,
+    QLabel,
+    QMainWindow,
+    QMessageBox,
+    QPushButton,
+    QScrollArea,
+    QStatusBar,
+    QVBoxLayout,
+    QWidget,
+)
+
+from mugitus.db.session import SessionFactory, get_session, init_db
+from mugitus.db.store import add_repository, list_repositories, remove_repository, update_counts
+from mugitus.gitops.service import GitResult, RepoStatus, is_git_repo
+from mugitus.widgets.repo_row import RepoRowWidget
+from mugitus.workers import ActionWorker, StatusWorker, WorkerSignals
 
 
 class MainWindow(QMainWindow):
-    def __init__(self) -> None:
+    def __init__(self, session_factory: SessionFactory | None = None) -> None:
         super().__init__()
         self.setWindowTitle("Mugitus")
-        self.setMinimumSize(420, 240)
+        self.setMinimumSize(640, 420)
+
+        self._session_factory = session_factory or init_db()
+        self._pool = QThreadPool.globalInstance()
+        self._signals = WorkerSignals()
+        self._rows: dict[int, RepoRowWidget] = {}
+        self._pending_checks = 0
+
+        self._signals.status_ready.connect(self._on_status_ready)
+        self._signals.action_finished.connect(self._on_action_finished)
 
         central = QWidget(self)
         layout = QVBoxLayout(central)
-        layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
-        self.hello_label = QLabel("Hello World")
-        self.hello_label.setObjectName("helloLabel")
-        self.hello_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        layout.addWidget(self.hello_label)
+        toolbar = QHBoxLayout()
+        self.add_button = QPushButton("Add Repository")
+        self.add_button.setObjectName("addRepoButton")
+        self.check_button = QPushButton("Check for Updates")
+        self.check_button.setObjectName("checkUpdatesButton")
+        toolbar.addWidget(self.add_button)
+        toolbar.addWidget(self.check_button)
+        toolbar.addStretch(1)
+
+        self.empty_label = QLabel("No repositories yet. Click Add Repository to begin.")
+        self.empty_label.setObjectName("emptyLabel")
+        self.empty_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+        self.list_container = QWidget()
+        self.list_layout = QVBoxLayout(self.list_container)
+        self.list_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
+        self.list_layout.setContentsMargins(0, 0, 0, 0)
+
+        self.repo_scroll = QScrollArea()
+        self.repo_scroll.setObjectName("repoScroll")
+        self.repo_scroll.setWidgetResizable(True)
+        self.repo_scroll.setWidget(self.list_container)
+
+        layout.addLayout(toolbar)
+        layout.addWidget(self.empty_label)
+        layout.addWidget(self.repo_scroll, stretch=1)
 
         self.setCentralWidget(central)
+        self.setStatusBar(QStatusBar(self))
+
+        self.add_button.clicked.connect(self._on_add_repository)
+        self.check_button.clicked.connect(self._on_check_updates)
+
+        self._reload_rows()
+
+    def _reload_rows(self) -> None:
+        while self.list_layout.count():
+            item = self.list_layout.takeAt(0)
+            if item is None:
+                break
+            widget = item.widget()
+            if widget is not None:
+                widget.deleteLater()
+        self._rows.clear()
+
+        with get_session(self._session_factory) as session:
+            repos = list_repositories(session)
+            snapshots = [
+                (repo.id, repo.name, repo.path, repo.ahead_count, repo.behind_count)
+                for repo in repos
+            ]
+
+        for repo_id, name, path, ahead, behind in snapshots:
+            self._add_row(repo_id, name, path, ahead=ahead, behind=behind)
+
+        self._update_empty_state()
+
+    def _add_row(self, repo_id: int, name: str, path: str, *, ahead: int, behind: int) -> None:
+        row = RepoRowWidget(repo_id, name, path, ahead=ahead, behind=behind)
+        row.pull_clicked.connect(self._on_pull)
+        row.push_clicked.connect(self._on_push)
+        row.remove_clicked.connect(self._on_remove)
+        self.list_layout.addWidget(row)
+        self._rows[repo_id] = row
+
+    def _update_empty_state(self) -> None:
+        empty = len(self._rows) == 0
+        self.empty_label.setVisible(empty)
+        self.repo_scroll.setVisible(not empty)
+        self.check_button.setEnabled(not empty and self._pending_checks == 0)
+
+    def _on_add_repository(self) -> None:
+        selected = QFileDialog.getExistingDirectory(self, "Select Git Repository")
+        if not selected:
+            return
+
+        path = Path(selected)
+        if not is_git_repo(path):
+            QMessageBox.warning(
+                self,
+                "Not a Git repository",
+                f"The selected folder is not a Git repository:\n{path}",
+            )
+            return
+
+        with get_session(self._session_factory) as session:
+            repo = add_repository(session, path)
+            repo_id, name, repo_path, ahead, behind = (
+                repo.id,
+                repo.name,
+                repo.path,
+                repo.ahead_count,
+                repo.behind_count,
+            )
+
+        if repo_id in self._rows:
+            self.statusBar().showMessage(f"Already added: {name}", 4000)
+            return
+
+        self._add_row(repo_id, name, repo_path, ahead=ahead, behind=behind)
+        self._update_empty_state()
+        self.statusBar().showMessage(f"Added {name}", 4000)
+        self._start_status_check(repo_id, Path(repo_path), fetch=True)
+
+    def _on_remove(self, repo_id: int) -> None:
+        with get_session(self._session_factory) as session:
+            remove_repository(session, repo_id)
+
+        row = self._rows.pop(repo_id, None)
+        if row is not None:
+            self.list_layout.removeWidget(row)
+            row.deleteLater()
+        self._update_empty_state()
+        self.statusBar().showMessage("Repository removed", 3000)
+
+    def _on_check_updates(self) -> None:
+        if not self._rows:
+            return
+        self.statusBar().showMessage("Checking remotes…")
+        self.check_button.setEnabled(False)
+        self._pending_checks = len(self._rows)
+        for repo_id, row in self._rows.items():
+            row.set_busy(True)
+            row.clear_error()
+            self._start_status_check(repo_id, Path(row.path_label.text()), fetch=True)
+
+    def _on_pull(self, repo_id: int) -> None:
+        self._start_action(repo_id, "pull")
+
+    def _on_push(self, repo_id: int) -> None:
+        self._start_action(repo_id, "push")
+
+    def _start_action(self, repo_id: int, action: str) -> None:
+        row = self._rows.get(repo_id)
+        if row is None:
+            return
+        row.set_busy(True)
+        row.clear_error()
+        self.statusBar().showMessage(f"{action.capitalize()} in progress…")
+        worker = ActionWorker(repo_id, Path(row.path_label.text()), action, self._signals)
+        self._pool.start(worker)
+
+    def _start_status_check(self, repo_id: int, path: Path, *, fetch: bool) -> None:
+        worker = StatusWorker(repo_id, path, fetch=fetch, signals=self._signals)
+        self._pool.start(worker)
+
+    def _on_status_ready(self, repo_id: int, status: object) -> None:
+        assert isinstance(status, RepoStatus)
+        row = self._rows.get(repo_id)
+        if row is None:
+            return
+
+        if status.error:
+            row.set_error(status.error)
+        else:
+            row.clear_error()
+
+        with get_session(self._session_factory) as session:
+            update_counts(session, repo_id, ahead=status.ahead, behind=status.behind)
+
+        row.set_counts(ahead=status.ahead, behind=status.behind)
+        row.set_busy(False)
+
+        if self._pending_checks > 0:
+            self._pending_checks -= 1
+            if self._pending_checks == 0:
+                self.check_button.setEnabled(True)
+                self.statusBar().showMessage("Remote check finished", 4000)
+
+    def _on_action_finished(self, repo_id: int, result: object) -> None:
+        assert isinstance(result, GitResult)
+        row = self._rows.get(repo_id)
+        if row is None:
+            return
+
+        if not result.ok:
+            row.set_error(result.message)
+            row.set_busy(False)
+            self.statusBar().showMessage(result.message, 6000)
+            return
+
+        status = result.status
+        if status is not None:
+            with get_session(self._session_factory) as session:
+                update_counts(session, repo_id, ahead=status.ahead, behind=status.behind)
+            row.set_counts(ahead=status.ahead, behind=status.behind)
+            if status.error:
+                row.set_error(status.error)
+            else:
+                row.clear_error()
+        row.set_busy(False)
+        self.statusBar().showMessage(result.message, 5000)
 
 
-def create_app(argv: list[str] | None = None) -> tuple[QApplication, MainWindow]:
+def create_app(
+    argv: list[str] | None = None,
+    *,
+    session_factory: SessionFactory | None = None,
+    db_path: Path | None = None,
+) -> tuple[QApplication, MainWindow]:
     existing = QApplication.instance()
     app = existing if isinstance(existing, QApplication) else QApplication(argv or sys.argv)
-    window = MainWindow()
+    factory = session_factory
+    if factory is None:
+        factory = init_db(db_path=db_path)
+    window = MainWindow(session_factory=factory)
     return app, window
 
 

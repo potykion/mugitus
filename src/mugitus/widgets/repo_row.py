@@ -1,0 +1,87 @@
+"""Single repository row in the main list."""
+
+from __future__ import annotations
+
+from PySide6.QtCore import Signal
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout
+
+
+class RepoRowWidget(QFrame):
+    push_clicked = Signal(int)
+    pull_clicked = Signal(int)
+    remove_clicked = Signal(int)
+
+    def __init__(
+        self,
+        repo_id: int,
+        name: str,
+        path: str,
+        *,
+        ahead: int = 0,
+        behind: int = 0,
+        parent: QFrame | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self.repo_id = repo_id
+        self.setObjectName(f"repoRow_{repo_id}")
+        self.setFrameShape(QFrame.Shape.StyledPanel)
+
+        root = QVBoxLayout(self)
+
+        self.name_label = QLabel(name)
+        self.name_label.setObjectName(f"repoName_{repo_id}")
+        self.name_label.setStyleSheet("font-weight: 600;")
+
+        self.path_label = QLabel(path)
+        self.path_label.setObjectName(f"repoPath_{repo_id}")
+        self.path_label.setWordWrap(True)
+        self.path_label.setStyleSheet("color: #666;")
+
+        self.status_label = QLabel("")
+        self.status_label.setObjectName(f"repoStatus_{repo_id}")
+        self.status_label.setStyleSheet("color: #a33;")
+
+        buttons = QHBoxLayout()
+        self.pull_button = QPushButton()
+        self.pull_button.setObjectName(f"pullButton_{repo_id}")
+        self.push_button = QPushButton()
+        self.push_button.setObjectName(f"pushButton_{repo_id}")
+        self.remove_button = QPushButton("Remove")
+        self.remove_button.setObjectName(f"removeButton_{repo_id}")
+
+        for button in (self.pull_button, self.push_button, self.remove_button):
+            button.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+
+        buttons.addWidget(self.pull_button)
+        buttons.addWidget(self.push_button)
+        buttons.addStretch(1)
+        buttons.addWidget(self.remove_button)
+
+        root.addWidget(self.name_label)
+        root.addWidget(self.path_label)
+        root.addWidget(self.status_label)
+        root.addLayout(buttons)
+
+        self.set_counts(ahead=ahead, behind=behind)
+        self.clear_error()
+
+        self.pull_button.clicked.connect(lambda: self.pull_clicked.emit(self.repo_id))
+        self.push_button.clicked.connect(lambda: self.push_clicked.emit(self.repo_id))
+        self.remove_button.clicked.connect(lambda: self.remove_clicked.emit(self.repo_id))
+
+    def set_counts(self, *, ahead: int, behind: int) -> None:
+        self.pull_button.setText(f"Pull ({behind})")
+        self.push_button.setText(f"Push ({ahead})")
+
+    def set_busy(self, busy: bool) -> None:
+        self.pull_button.setEnabled(not busy)
+        self.push_button.setEnabled(not busy)
+        self.remove_button.setEnabled(not busy)
+
+    def set_error(self, message: str) -> None:
+        self.status_label.setText(message)
+        self.status_label.setVisible(bool(message))
+
+    def clear_error(self) -> None:
+        self.status_label.clear()
+        self.status_label.setVisible(False)

@@ -1,0 +1,83 @@
+from __future__ import annotations
+
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+from mugitus.gitops.service import fetch_status, is_git_repo, pull, push
+
+
+def test_is_git_repo_false_for_missing(tmp_path: Path) -> None:
+    assert is_git_repo(tmp_path / "missing") is False
+
+
+def test_is_git_repo_true(tmp_path: Path) -> None:
+    completed = MagicMock(returncode=0, stdout="true\n", stderr="")
+    with patch("mugitus.gitops.service.subprocess.run", return_value=completed):
+        assert is_git_repo(tmp_path) is True
+
+
+def test_fetch_status_counts() -> None:
+    responses = {
+        ("fetch", "--prune"): MagicMock(returncode=0, stdout="", stderr=""),
+        ("rev-parse", "--abbrev-ref", "HEAD"): MagicMock(returncode=0, stdout="main\n", stderr=""),
+        ("rev-parse", "--abbrev-ref", "@{upstream}"): MagicMock(
+            returncode=0, stdout="origin/main\n", stderr=""
+        ),
+        ("rev-list", "--count", "origin/main..HEAD"): MagicMock(
+            returncode=0, stdout="2\n", stderr=""
+        ),
+        ("rev-list", "--count", "HEAD..origin/main"): MagicMock(
+            returncode=0, stdout="5\n", stderr=""
+        ),
+    }
+
+    def fake_run(cmd: list[str], **_kwargs: object) -> MagicMock:
+        key = tuple(cmd[1:])
+        return responses[key]
+
+    with patch("mugitus.gitops.service.subprocess.run", side_effect=fake_run):
+        status = fetch_status(Path("."), fetch=True)
+
+    assert status.ahead == 2
+    assert status.behind == 5
+    assert status.branch == "main"
+    assert status.upstream == "origin/main"
+    assert status.error is None
+
+
+def test_push_failure_message() -> None:
+    failed = MagicMock(returncode=1, stdout="", stderr="rejected\n")
+    with patch("mugitus.gitops.service.subprocess.run", return_value=failed):
+        result = push(Path("."))
+    assert result.ok is False
+    assert "rejected" in result.message
+
+
+def test_pull_success() -> None:
+    def fake_run(cmd: list[str], **_kwargs: object) -> MagicMock:
+        args = tuple(cmd[1:])
+        if args == ("pull", "--ff-only"):
+            return MagicMock(returncode=0, stdout="Already up to date.\n", stderr="")
+        if args == ("rev-parse", "--abbrev-ref", "HEAD"):
+            return MagicMock(returncode=0, stdout="main\n", stderr="")
+        if args == ("rev-parse", "--abbrev-ref", "@{upstream}"):
+            return MagicMock(returncode=0, stdout="origin/main\n", stderr="")
+        if args[0] == "rev-list":
+            return MagicMock(returncode=0, stdout="0\n", stderr="")
+        raise AssertionError(args)
+
+    with patch("mugitus.gitops.service.subprocess.run", side_effect=fake_run):
+        result = pull(Path("."))
+    assert result.ok is True
+    assert result.status is not None
+    assert result.status.ahead == 0
+
+
+def test_git_missing_executable(tmp_path: Path) -> None:
+    with patch(
+        "mugitus.gitops.service.subprocess.run",
+        side_effect=FileNotFoundError("git"),
+    ):
+        status = fetch_status(tmp_path, fetch=False)
+    assert status.error is not None
+    assert "not found" in status.error

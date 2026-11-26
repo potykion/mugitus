@@ -9,6 +9,8 @@
 | Язык | Python ≥ 3.11 |
 | GUI | PySide6 |
 | Пакетный менеджер | uv |
+| ORM / миграции | SQLAlchemy 2 + Alembic |
+| БД | SQLite (`%APPDATA%/mugitus/mugitus.db` на Windows) |
 | Линтер/формат | ruff |
 | Типы | mypy (strict) |
 | Тесты | pytest + pytest-qt |
@@ -19,6 +21,12 @@
 
 - `src/mugitus/` — пакет приложения
   - `app.py` — `MainWindow`, `create_app`, `run`
+  - `paths.py` — каталог данных и URL SQLite
+  - `db/` — модели, session, store, migrate
+  - `alembic/` — миграции (upgrade на старте)
+  - `gitops/` — обёртка над системным `git` (status/fetch/push/pull)
+  - `widgets/` — UI-виджеты строк репозитория
+  - `workers.py` — фоновые QRunnable для git-операций
   - `__init__.py` — `main()`, `__version__`
   - `__main__.py` — `python -m mugitus`
 - `tests/` — unit/UI-тесты (offscreen Qt в CI)
@@ -50,18 +58,15 @@ Lockfile: `uv.lock` — всегда коммитить. Зависимости 
 ## Конвенции
 
 - Код и публичные строки UI пока на английском; комментарии/docs агентам — можно на русском
-- Strict mypy; для `PySide6.*` разрешён `ignore_missing_imports`
+- Strict mypy; для `PySide6.*` и `alembic.*` разрешён `ignore_missing_imports`
 - Не коммить `.venv/`, `dist/`, `build/`, `__pycache__/`
 - Не пушь `--force` в `main`
 - Коммиты — только по явной просьбе пользователя (если агент работает в Cursor)
+- Секреты не хранить: опираться на системный git credential helper
 
-## Следующая фича (контекст)
+## Текущий функционал
 
-Синхрон нескольких git-репо:
-
-1. Модель набора репозиториев (пути, remotes, ветки)
-2. Операции: status / fetch / pull / push / sync
-3. UI: список репо + статус + действия
-4. Безопасность: никакого хранения секретов в репо; опираться на системный git credential helper
-
-Пока в коде только Hello World — не выдумывай доменную логику sync без запроса.
+1. Добавление git-репо через системный проводник (`QFileDialog`)
+2. Список репозиториев из SQLite
+3. Push / Pull с отображением числа коммитов ahead/behind
+4. Кнопка Check for Updates — `git fetch` + пересчёт счётчиков для всех репо
