@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from mugitus.gitops.service import fetch_status, is_git_repo, pull, push
+from mugitus.gitops.service import fetch_status, is_git_repo, list_changed_files, pull, push
 
 
 def test_is_git_repo_false_for_missing(tmp_path: Path) -> None:
@@ -90,3 +90,25 @@ def test_git_missing_executable(tmp_path: Path) -> None:
         status = fetch_status(tmp_path, fetch=False)
     assert status.error is not None
     assert "not found" in status.error
+
+
+def test_list_changed_files_parses_porcelain() -> None:
+    completed = MagicMock(
+        returncode=0,
+        stdout=(
+            " M tracked.txt\n"
+            "?? new_file.txt\n"
+            "R  old.txt -> renamed.txt\n"
+            'A  "path with spaces.txt"\n'
+        ),
+        stderr="",
+    )
+    with patch("mugitus.gitops.service.subprocess.run", return_value=completed):
+        files = list_changed_files(Path("."))
+
+    assert files == [
+        "tracked.txt",
+        "new_file.txt",
+        "renamed.txt",
+        "path with spaces.txt",
+    ]

@@ -81,6 +81,7 @@ QLabel[role="repoChanges"] {
 
 QLabel[role="repoChanges"][hasCommits="true"] {
     color: #b45309;
+    text-decoration: underline;
 }
 
 QLabel[role="repoStatus"] {

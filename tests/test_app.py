@@ -3,6 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 from unittest.mock import patch
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QLabel, QPushButton
 
 from mugitus import __version__
@@ -79,10 +80,83 @@ def test_status_updates_counts(qtbot, db_factory: SessionFactory, tmp_path: Path
     row = window._rows[repo_id]
     assert row.push_button.text() == "Push ↑ 3"
     assert row.pull_button.text() == "Pull ↓ 2"
-    assert row.changes_label.text() == "4 uncommitted files"
+    assert row.changes_label.text() == "4 changes"
     assert row.check_button.text() == "Check"
 
     with patch.object(window, "_start_status_check") as start_check:
         window._on_check_one(repo_id)
         start_check.assert_called_once()
+        assert row.is_busy is True
         assert row.pull_button.isEnabled() is False
+        assert row.check_button.isEnabled() is True
+        assert row.check_button.icon().isNull() is False
+        assert window._check_spinner.busy is True
+
+        window._on_status_ready(repo_id, status)
+        assert row.is_busy is False
+        assert row.check_button.icon().isNull() is True
+        assert window._check_spinner.busy is False
+
+
+def test_path_click_opens_file_manager(qtbot, db_factory: SessionFactory, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+    repo_dir = tmp_path / "open-repo"
+    repo_dir.mkdir()
+    with db_factory() as session:
+        repo = add_repository(session, repo_dir)
+        repo_id = repo.id
+        session.commit()
+
+    window = MainWindow(session_factory=db_factory)
+    qtbot.addWidget(window)
+    row = window._rows[repo_id]
+
+    with patch("mugitus.widgets.repo_row.QDesktopServices.openUrl") as open_url:
+        qtbot.mouseClick(row.path_label, Qt.MouseButton.LeftButton)
+
+    open_url.assert_called_once()
+    opened = open_url.call_args.args[0]
+    assert Path(opened.toLocalFile()) == repo_dir
+
+
+def test_changes_click_shows_uncommitted_files(qtbot, db_factory: SessionFactory, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+    repo_dir = tmp_path / "dirty-repo"
+    repo_dir.mkdir()
+    with db_factory() as session:
+        repo = add_repository(session, repo_dir)
+        repo_id = repo.id
+        session.commit()
+
+    window = MainWindow(session_factory=db_factory)
+    qtbot.addWidget(window)
+    window._on_status_ready(
+        repo_id,
+        RepoStatus(ahead=0, behind=0, changed=2, branch="main", upstream="origin/main"),
+    )
+    row = window._rows[repo_id]
+
+    with (
+        patch("mugitus.app.list_changed_files", return_value=["a.py", "b.py"]) as list_files,
+        patch("mugitus.app.QDialog.exec", return_value=0) as dialog_exec,
+    ):
+        qtbot.mouseClick(row.changes_label, Qt.MouseButton.LeftButton)
+
+    list_files.assert_called_once_with(repo_dir)
+    dialog_exec.assert_called_once()
+
+
+def test_changes_click_ignored_when_clean(qtbot, db_factory: SessionFactory, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+    repo_dir = tmp_path / "clean-repo"
+    repo_dir.mkdir()
+    with db_factory() as session:
+        repo = add_repository(session, repo_dir)
+        repo_id = repo.id
+        session.commit()
+
+    window = MainWindow(session_factory=db_factory)
+    qtbot.addWidget(window)
+    row = window._rows[repo_id]
+
+    with patch("mugitus.app.list_changed_files") as list_files:
+        qtbot.mouseClick(row.changes_label, Qt.MouseButton.LeftButton)
+
+    list_files.assert_not_called()

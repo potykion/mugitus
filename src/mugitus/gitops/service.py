@@ -100,10 +100,25 @@ def _count(path: Path, revision_range: str) -> int:
     return int(output or "0")
 
 
+def list_changed_files(path: Path) -> list[str]:
+    """Return uncommitted paths, including untracked files."""
+    output = _run(["status", "--porcelain", "-uall"], path).stdout
+    return [_porcelain_path(line) for line in output.splitlines() if line.strip()]
+
+
 def _changed_count(path: Path) -> int:
     """Count uncommitted paths, including untracked files."""
-    output = _run(["status", "--porcelain", "-uall"], path).stdout
-    return sum(1 for line in output.splitlines() if line.strip())
+    return len(list_changed_files(path))
+
+
+def _porcelain_path(line: str) -> str:
+    """Extract the path from a `git status --porcelain` line."""
+    entry = line[3:] if len(line) >= 3 else line.strip()
+    if " -> " in entry:
+        entry = entry.rsplit(" -> ", 1)[-1]
+    if len(entry) >= 2 and entry[0] == '"' and entry[-1] == '"':
+        return entry[1:-1].replace('\\"', '"').replace("\\\\", "\\")
+    return entry
 
 
 def _run(

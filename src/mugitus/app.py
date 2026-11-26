@@ -9,9 +9,12 @@ from PySide6.QtCore import Qt, QThreadPool
 from PySide6.QtGui import QShowEvent
 from PySide6.QtWidgets import (
     QApplication,
+    QDialog,
+    QDialogButtonBox,
     QFileDialog,
     QHBoxLayout,
     QLabel,
+    QListWidget,
     QMainWindow,
     QMessageBox,
     QPushButton,
@@ -24,9 +27,10 @@ from PySide6.QtWidgets import (
 from mugitus.db.session import SessionFactory, get_session, init_db
 from mugitus.db.store import add_repository, list_repositories, remove_repository, update_counts
 from mugitus.dwm import apply_caption_colors
-from mugitus.gitops.service import GitResult, RepoStatus, is_git_repo
+from mugitus.gitops.service import GitError, GitResult, RepoStatus, is_git_repo, list_changed_files
 from mugitus.theme import apply_theme
-from mugitus.widgets.repo_row import RepoRowWidget
+from mugitus.widgets.repo_row import BusyAction, RepoRowWidget
+from mugitus.widgets.spinner import ButtonBusySpinner
 from mugitus.workers import ActionWorker, StatusWorker, WorkerSignals
 
 
@@ -71,6 +75,7 @@ class MainWindow(QMainWindow):
         self.check_button = QPushButton("Check for Updates")
         self.check_button.setObjectName("checkUpdatesButton")
         self.check_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._check_spinner = ButtonBusySpinner(self.check_button, color="#334155")
         toolbar.addWidget(self.check_button)
         toolbar.addWidget(self.add_button)
 
@@ -156,6 +161,7 @@ class MainWindow(QMainWindow):
         row.push_clicked.connect(self._on_push)
         row.check_clicked.connect(self._on_check_one)
         row.remove_clicked.connect(self._on_remove)
+        row.changes_clicked.connect(self._on_changes_clicked)
         self.list_layout.addWidget(row)
         self._rows[repo_id] = row
 
@@ -163,7 +169,7 @@ class MainWindow(QMainWindow):
         empty = len(self._rows) == 0
         self.empty_label.setVisible(empty)
         self.repo_scroll.setVisible(not empty)
-        self.check_button.setEnabled(not empty and self._pending_checks == 0)
+        self.check_button.setEnabled(not empty)
 
     def _on_add_repository(self) -> None:
         selected = QFileDialog.getExistingDirectory(self, "Select Git Repository")
@@ -211,26 +217,26 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage("Repository removed", 3000)
 
     def _on_check_updates(self) -> None:
-        if not self._rows:
+        if not self._rows or self._pending_checks > 0:
             return
         self.statusBar().showMessage("Checking remotes…")
-        self.check_button.setEnabled(False)
+        self._check_spinner.start(keep_text=True)
         self._pending_checks = len(self._rows)
         for repo_id, row in self._rows.items():
-            row.set_busy(True)
+            row.set_busy(True, action="check")
             row.clear_error()
-            self._start_status_check(repo_id, Path(row.path_label.text()), fetch=True)
+            self._start_status_check(repo_id, Path(row.repo_path), fetch=True)
 
     def _on_check_one(self, repo_id: int) -> None:
         row = self._rows.get(repo_id)
-        if row is None:
+        if row is None or row.is_busy:
             return
-        row.set_busy(True)
+        row.set_busy(True, action="check")
         row.clear_error()
         self.statusBar().showMessage(f"Checking {row.name_label.text()}…")
         self._pending_checks += 1
-        self.check_button.setEnabled(False)
-        self._start_status_check(repo_id, Path(row.path_label.text()), fetch=True)
+        self._check_spinner.start(keep_text=True)
+        self._start_status_check(repo_id, Path(row.repo_path), fetch=True)
 
     def _on_pull(self, repo_id: int) -> None:
         self._start_action(repo_id, "pull")
@@ -238,14 +244,43 @@ class MainWindow(QMainWindow):
     def _on_push(self, repo_id: int) -> None:
         self._start_action(repo_id, "push")
 
-    def _start_action(self, repo_id: int, action: str) -> None:
+    def _on_changes_clicked(self, repo_id: int) -> None:
         row = self._rows.get(repo_id)
         if row is None:
             return
-        row.set_busy(True)
+
+        path = Path(row.repo_path)
+        try:
+            files = list_changed_files(path)
+        except GitError as exc:
+            QMessageBox.warning(self, "Changes", str(exc))
+            return
+
+        if not files:
+            QMessageBox.information(self, "Changes", "Working tree is clean.")
+            return
+
+        dialog = QDialog(self)
+        dialog.setWindowTitle(f"Changes — {row.name_label.text()}")
+        dialog.resize(480, 360)
+        layout = QVBoxLayout(dialog)
+        listing = QListWidget(dialog)
+        listing.addItems(files)
+        layout.addWidget(listing)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        buttons.rejected.connect(dialog.reject)
+        layout.addWidget(buttons)
+        dialog.exec()
+
+    def _start_action(self, repo_id: int, action: str) -> None:
+        row = self._rows.get(repo_id)
+        if row is None or row.is_busy:
+            return
+        busy_action: BusyAction = "pull" if action == "pull" else "push"
+        row.set_busy(True, action=busy_action)
         row.clear_error()
         self.statusBar().showMessage(f"{action.capitalize()} in progress…")
-        worker = ActionWorker(repo_id, Path(row.path_label.text()), action, self._signals)
+        worker = ActionWorker(repo_id, Path(row.repo_path), action, self._signals)
         self._pool.start(worker)
 
     def _start_status_check(self, repo_id: int, path: Path, *, fetch: bool) -> None:
@@ -278,7 +313,7 @@ class MainWindow(QMainWindow):
         if self._pending_checks > 0:
             self._pending_checks -= 1
             if self._pending_checks == 0:
-                self.check_button.setEnabled(True)
+                self._check_spinner.stop()
                 self.statusBar().showMessage("Remote check finished", 4000)
 
     def _on_action_finished(self, repo_id: int, result: object) -> None:

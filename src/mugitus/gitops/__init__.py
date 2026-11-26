@@ -8,6 +8,7 @@ from mugitus.gitops.service import (
     RepoStatus,
     fetch_status,
     is_git_repo,
+    list_changed_files,
     pull,
     push,
 )
@@ -18,6 +19,7 @@ __all__ = [
     "RepoStatus",
     "fetch_status",
     "is_git_repo",
+    "list_changed_files",
     "pull",
     "push",
 ]

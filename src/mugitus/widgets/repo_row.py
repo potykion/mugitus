@@ -2,10 +2,18 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, Signal
+from html import escape
+from typing import Literal
+
+from PySide6.QtCore import QEvent, QObject, Qt, QUrl, Signal
+from PySide6.QtGui import QDesktopServices, QMouseEvent
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout
 
 from mugitus.theme import set_has_commits, set_widget_role
+from mugitus.widgets.spinner import ButtonBusySpinner
+
+BusyAction = Literal["pull", "push", "check"]
+_PATH_STYLE = "font-size:12px; color:#64748b;"
 
 
 class RepoRowWidget(QFrame):
@@ -13,6 +21,7 @@ class RepoRowWidget(QFrame):
     pull_clicked = Signal(int)
     check_clicked = Signal(int)
     remove_clicked = Signal(int)
+    changes_clicked = Signal(int)
 
     def __init__(
         self,
@@ -27,6 +36,9 @@ class RepoRowWidget(QFrame):
     ) -> None:
         super().__init__(parent)
         self.repo_id = repo_id
+        self._repo_path = path
+        self._changed = 0
+        self._busy_action: BusyAction | None = None
         self.setObjectName(f"repoRow_{repo_id}")
         self.setFrameShape(QFrame.Shape.NoFrame)
         set_widget_role(self, "repoCard")
@@ -47,30 +59,27 @@ class RepoRowWidget(QFrame):
         self.name_label.setObjectName(f"repoName_{repo_id}")
         set_widget_role(self.name_label, "repoName")
 
-        self.path_label = QLabel(path)
+        self.path_label = QLabel()
         self.path_label.setObjectName(f"repoPath_{repo_id}")
+        self.path_label.setTextFormat(Qt.TextFormat.RichText)
         self.path_label.setWordWrap(False)
-        self.path_label.setToolTip(path)
+        self.path_label.setToolTip(f"{path}\nClick to open in file manager")
+        self.path_label.setCursor(Qt.CursorShape.PointingHandCursor)
         self.path_label.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         set_widget_role(self.path_label, "repoPath")
-
-        meta = QHBoxLayout()
-        meta.setSpacing(8)
-        meta.setContentsMargins(0, 0, 0, 0)
-
-        self.changes_label = QLabel("")
-        self.changes_label.setObjectName(f"repoChanges_{repo_id}")
-        set_widget_role(self.changes_label, "repoChanges")
-
-        meta.addWidget(self.path_label, stretch=1)
-        meta.addWidget(self.changes_label)
+        self._set_path_underline(False)
+        self.path_label.installEventFilter(self)
 
         info.addWidget(self.name_label)
-        info.addLayout(meta)
+        info.addWidget(self.path_label)
 
         buttons = QHBoxLayout()
         buttons.setSpacing(4)
         buttons.setContentsMargins(0, 0, 0, 0)
+        self.changes_button = QPushButton()
+        self.changes_button.setObjectName(f"changesButton_{repo_id}")
+        self.changes_button.setToolTip("Show changes")
+        set_widget_role(self.changes_button, "changesAction")
         self.pull_button = QPushButton()
         self.pull_button.setObjectName(f"pullButton_{repo_id}")
         self.pull_button.setToolTip("Pull")
@@ -88,6 +97,7 @@ class RepoRowWidget(QFrame):
         set_widget_role(self.remove_button, "ghostDanger")
 
         for button in (
+            self.changes_button,
             self.pull_button,
             self.push_button,
             self.check_button,
@@ -97,6 +107,13 @@ class RepoRowWidget(QFrame):
             button.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
             button.setFixedHeight(26)
 
+        self._spinners: dict[BusyAction, ButtonBusySpinner] = {
+            "pull": ButtonBusySpinner(self.pull_button, color="#1d4ed8"),
+            "push": ButtonBusySpinner(self.push_button, color="#0f766e"),
+            "check": ButtonBusySpinner(self.check_button, color="#334155"),
+        }
+
+        buttons.addWidget(self.changes_button)
         buttons.addWidget(self.pull_button)
         buttons.addWidget(self.push_button)
         buttons.addWidget(self.check_button)
@@ -121,23 +138,80 @@ class RepoRowWidget(QFrame):
         self.check_button.clicked.connect(lambda: self.check_clicked.emit(self.repo_id))
         self.remove_button.clicked.connect(lambda: self.remove_clicked.emit(self.repo_id))
 
+    @property
+    def repo_path(self) -> str:
+        return self._repo_path
+
+    def _set_path_underline(self, underlined: bool) -> None:
+        decoration = "text-decoration:underline;" if underlined else "text-decoration:none;"
+        self.path_label.setText(
+            f'<span style="{_PATH_STYLE}{decoration}">{escape(self._repo_path)}</span>'
+        )
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802
+        if watched is self.path_label:
+            if event.type() == QEvent.Type.Enter:
+                self._set_path_underline(True)
+            elif event.type() == QEvent.Type.Leave:
+                self._set_path_underline(False)
+            elif event.type() == QEvent.Type.MouseButtonRelease:
+                mouse_event = event if isinstance(event, QMouseEvent) else None
+                if mouse_event is not None and mouse_event.button() == Qt.MouseButton.LeftButton:
+                    QDesktopServices.openUrl(QUrl.fromLocalFile(self._repo_path))
+                    return True
+
+        if (
+            watched is self.changes_label
+            and event.type() == QEvent.Type.MouseButtonRelease
+            and self._changed > 0
+        ):
+            mouse_event = event if isinstance(event, QMouseEvent) else None
+            if mouse_event is not None and mouse_event.button() == Qt.MouseButton.LeftButton:
+                self.changes_clicked.emit(self.repo_id)
+                return True
+
+        return super().eventFilter(watched, event)
+
     def set_counts(self, *, ahead: int, behind: int, changed: int) -> None:
-        self.pull_button.setText(f"Pull ↓ {behind}")
-        self.push_button.setText(f"Push ↑ {ahead}")
+        self._changed = changed
+        self._spinners["pull"].set_idle_text(f"Pull ↓ {behind}")
+        self._spinners["push"].set_idle_text(f"Push ↑ {ahead}")
         set_has_commits(self.pull_button, behind > 0)
         set_has_commits(self.push_button, ahead > 0)
         if changed == 0:
             self.changes_label.setText("Clean working tree")
+            self.changes_label.setCursor(Qt.CursorShape.ArrowCursor)
+            self.changes_label.setToolTip("")
         elif changed == 1:
-            self.changes_label.setText("1 uncommitted file")
+            self.changes_label.setText("1 change")
+            self.changes_label.setCursor(Qt.CursorShape.PointingHandCursor)
+            self.changes_label.setToolTip("Click to show changes")
         else:
-            self.changes_label.setText(f"{changed} uncommitted files")
+            self.changes_label.setText(f"{changed} changes")
+            self.changes_label.setCursor(Qt.CursorShape.PointingHandCursor)
+            self.changes_label.setToolTip("Click to show changes")
         set_has_commits(self.changes_label, changed > 0)
 
-    def set_busy(self, busy: bool) -> None:
-        self.pull_button.setEnabled(not busy)
-        self.push_button.setEnabled(not busy)
-        self.check_button.setEnabled(not busy)
+    @property
+    def is_busy(self) -> bool:
+        return self._busy_action is not None
+
+    def set_busy(self, busy: bool, action: BusyAction | None = None) -> None:
+        if busy:
+            target = action or "check"
+            if self._busy_action is not None and self._busy_action != target:
+                self._spinners[self._busy_action].stop()
+            self._busy_action = target
+            self._spinners[target].start()
+        else:
+            if self._busy_action is not None:
+                self._spinners[self._busy_action].stop()
+            self._busy_action = None
+
+        active = self._busy_action
+        self.pull_button.setEnabled(not busy or active == "pull")
+        self.push_button.setEnabled(not busy or active == "push")
+        self.check_button.setEnabled(not busy or active == "check")
         self.remove_button.setEnabled(not busy)
 
     def set_error(self, message: str) -> None:
