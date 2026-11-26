@@ -71,5 +71,11 @@ def test_status_updates_counts(qtbot, db_factory: SessionFactory, tmp_path: Path
     window._on_status_ready(repo_id, status)
 
     row = window._rows[repo_id]
-    assert row.push_button.text() == "Push (3)"
-    assert row.pull_button.text() == "Pull (2)"
+    assert row.push_button.text() == "Push  ↑ 3"
+    assert row.pull_button.text() == "Pull  ↓ 2"
+    assert row.check_button.text() == "Check"
+
+    with patch.object(window, "_start_status_check") as start_check:
+        window._on_check_one(repo_id)
+        start_check.assert_called_once()
+        assert row.pull_button.isEnabled() is False

@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
 from mugitus.db.session import SessionFactory, get_session, init_db
 from mugitus.db.store import add_repository, list_repositories, remove_repository, update_counts
 from mugitus.gitops.service import GitResult, RepoStatus, is_git_repo
+from mugitus.theme import apply_theme
 from mugitus.widgets.repo_row import RepoRowWidget
 from mugitus.workers import ActionWorker, StatusWorker, WorkerSignals
 
@@ -31,7 +32,7 @@ class MainWindow(QMainWindow):
     def __init__(self, session_factory: SessionFactory | None = None) -> None:
         super().__init__()
         self.setWindowTitle("Mugitus")
-        self.setMinimumSize(640, 420)
+        self.setMinimumSize(720, 480)
 
         self._session_factory = session_factory or init_db()
         self._pool = QThreadPool.globalInstance()
@@ -43,32 +44,57 @@ class MainWindow(QMainWindow):
         self._signals.action_finished.connect(self._on_action_finished)
 
         central = QWidget(self)
+        central.setObjectName("centralRoot")
         layout = QVBoxLayout(central)
+        layout.setContentsMargins(20, 18, 20, 16)
+        layout.setSpacing(14)
+
+        header = QHBoxLayout()
+        header.setSpacing(12)
+
+        brand = QVBoxLayout()
+        brand.setSpacing(2)
+        self.brand_title = QLabel("Mugitus")
+        self.brand_title.setObjectName("brandTitle")
+        self.brand_subtitle = QLabel("Keep local git repositories in sync")
+        self.brand_subtitle.setObjectName("brandSubtitle")
+        brand.addWidget(self.brand_title)
+        brand.addWidget(self.brand_subtitle)
 
         toolbar = QHBoxLayout()
+        toolbar.setSpacing(8)
         self.add_button = QPushButton("Add Repository")
         self.add_button.setObjectName("addRepoButton")
+        self.add_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.check_button = QPushButton("Check for Updates")
         self.check_button.setObjectName("checkUpdatesButton")
-        toolbar.addWidget(self.add_button)
+        self.check_button.setCursor(Qt.CursorShape.PointingHandCursor)
         toolbar.addWidget(self.check_button)
-        toolbar.addStretch(1)
+        toolbar.addWidget(self.add_button)
 
-        self.empty_label = QLabel("No repositories yet. Click Add Repository to begin.")
+        header.addLayout(brand, stretch=1)
+        header.addLayout(toolbar)
+
+        self.empty_label = QLabel(
+            "No repositories yet.\nClick Add Repository to choose a local git folder."
+        )
         self.empty_label.setObjectName("emptyLabel")
         self.empty_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
         self.list_container = QWidget()
+        self.list_container.setObjectName("listContainer")
         self.list_layout = QVBoxLayout(self.list_container)
         self.list_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
         self.list_layout.setContentsMargins(0, 0, 0, 0)
+        self.list_layout.setSpacing(10)
 
         self.repo_scroll = QScrollArea()
         self.repo_scroll.setObjectName("repoScroll")
         self.repo_scroll.setWidgetResizable(True)
+        self.repo_scroll.setFrameShape(QScrollArea.Shape.NoFrame)
         self.repo_scroll.setWidget(self.list_container)
 
-        layout.addLayout(toolbar)
+        layout.addLayout(header)
         layout.addWidget(self.empty_label)
         layout.addWidget(self.repo_scroll, stretch=1)
 
@@ -106,6 +132,7 @@ class MainWindow(QMainWindow):
         row = RepoRowWidget(repo_id, name, path, ahead=ahead, behind=behind)
         row.pull_clicked.connect(self._on_pull)
         row.push_clicked.connect(self._on_push)
+        row.check_clicked.connect(self._on_check_one)
         row.remove_clicked.connect(self._on_remove)
         self.list_layout.addWidget(row)
         self._rows[repo_id] = row
@@ -170,6 +197,17 @@ class MainWindow(QMainWindow):
             row.set_busy(True)
             row.clear_error()
             self._start_status_check(repo_id, Path(row.path_label.text()), fetch=True)
+
+    def _on_check_one(self, repo_id: int) -> None:
+        row = self._rows.get(repo_id)
+        if row is None:
+            return
+        row.set_busy(True)
+        row.clear_error()
+        self.statusBar().showMessage(f"Checking {row.name_label.text()}…")
+        self._pending_checks += 1
+        self.check_button.setEnabled(False)
+        self._start_status_check(repo_id, Path(row.path_label.text()), fetch=True)
 
     def _on_pull(self, repo_id: int) -> None:
         self._start_action(repo_id, "pull")
@@ -247,6 +285,7 @@ def create_app(
 ) -> tuple[QApplication, MainWindow]:
     existing = QApplication.instance()
     app = existing if isinstance(existing, QApplication) else QApplication(argv or sys.argv)
+    apply_theme(app)
     factory = session_factory
     if factory is None:
         factory = init_db(db_path=db_path)

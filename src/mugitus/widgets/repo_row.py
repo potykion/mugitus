@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout
+
+from mugitus.theme import set_has_commits, set_widget_role
 
 
 class RepoRowWidget(QFrame):
     push_clicked = Signal(int)
     pull_clicked = Signal(int)
+    check_clicked = Signal(int)
     remove_clicked = Signal(int)
 
     def __init__(
@@ -24,36 +27,54 @@ class RepoRowWidget(QFrame):
         super().__init__(parent)
         self.repo_id = repo_id
         self.setObjectName(f"repoRow_{repo_id}")
-        self.setFrameShape(QFrame.Shape.StyledPanel)
+        self.setFrameShape(QFrame.Shape.NoFrame)
+        set_widget_role(self, "repoCard")
 
         root = QVBoxLayout(self)
+        root.setContentsMargins(16, 14, 16, 14)
+        root.setSpacing(8)
 
         self.name_label = QLabel(name)
         self.name_label.setObjectName(f"repoName_{repo_id}")
-        self.name_label.setStyleSheet("font-weight: 600;")
+        set_widget_role(self.name_label, "repoName")
 
         self.path_label = QLabel(path)
         self.path_label.setObjectName(f"repoPath_{repo_id}")
         self.path_label.setWordWrap(True)
-        self.path_label.setStyleSheet("color: #666;")
+        set_widget_role(self.path_label, "repoPath")
 
         self.status_label = QLabel("")
         self.status_label.setObjectName(f"repoStatus_{repo_id}")
-        self.status_label.setStyleSheet("color: #a33;")
+        self.status_label.setWordWrap(True)
+        set_widget_role(self.status_label, "repoStatus")
 
         buttons = QHBoxLayout()
+        buttons.setSpacing(8)
         self.pull_button = QPushButton()
         self.pull_button.setObjectName(f"pullButton_{repo_id}")
+        set_widget_role(self.pull_button, "pullAction")
         self.push_button = QPushButton()
         self.push_button.setObjectName(f"pushButton_{repo_id}")
+        set_widget_role(self.push_button, "pushAction")
+        self.check_button = QPushButton("Check")
+        self.check_button.setObjectName(f"checkButton_{repo_id}")
+        set_widget_role(self.check_button, "secondaryAction")
         self.remove_button = QPushButton("Remove")
         self.remove_button.setObjectName(f"removeButton_{repo_id}")
+        set_widget_role(self.remove_button, "ghostDanger")
 
-        for button in (self.pull_button, self.push_button, self.remove_button):
+        for button in (
+            self.pull_button,
+            self.push_button,
+            self.check_button,
+            self.remove_button,
+        ):
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
             button.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
 
         buttons.addWidget(self.pull_button)
         buttons.addWidget(self.push_button)
+        buttons.addWidget(self.check_button)
         buttons.addStretch(1)
         buttons.addWidget(self.remove_button)
 
@@ -67,15 +88,19 @@ class RepoRowWidget(QFrame):
 
         self.pull_button.clicked.connect(lambda: self.pull_clicked.emit(self.repo_id))
         self.push_button.clicked.connect(lambda: self.push_clicked.emit(self.repo_id))
+        self.check_button.clicked.connect(lambda: self.check_clicked.emit(self.repo_id))
         self.remove_button.clicked.connect(lambda: self.remove_clicked.emit(self.repo_id))
 
     def set_counts(self, *, ahead: int, behind: int) -> None:
-        self.pull_button.setText(f"Pull ({behind})")
-        self.push_button.setText(f"Push ({ahead})")
+        self.pull_button.setText(f"Pull  ↓ {behind}")
+        self.push_button.setText(f"Push  ↑ {ahead}")
+        set_has_commits(self.pull_button, behind > 0)
+        set_has_commits(self.push_button, ahead > 0)
 
     def set_busy(self, busy: bool) -> None:
         self.pull_button.setEnabled(not busy)
         self.push_button.setEnabled(not busy)
+        self.check_button.setEnabled(not busy)
         self.remove_button.setEnabled(not busy)
 
     def set_error(self, message: str) -> None:

@@ -1,0 +1,248 @@
+"""Application visual theme (Qt Style Sheets)."""
+
+from __future__ import annotations
+
+from PySide6.QtWidgets import QApplication, QWidget
+
+APP_STYLESHEET = """
+QWidget {
+    font-family: "Segoe UI", "Inter", "Helvetica Neue", sans-serif;
+    font-size: 13px;
+    color: #1e293b;
+}
+
+QMainWindow,
+QDialog {
+    background: #eef2f6;
+}
+
+QStatusBar {
+    background: #e8eef4;
+    color: #64748b;
+    border-top: 1px solid #d7dee8;
+    padding: 4px 10px;
+    font-size: 12px;
+}
+
+QScrollArea#repoScroll {
+    background: transparent;
+    border: none;
+}
+
+QWidget#centralRoot,
+QWidget#listContainer {
+    background: transparent;
+}
+
+QLabel#brandTitle {
+    font-size: 22px;
+    font-weight: 700;
+    color: #0f172a;
+    letter-spacing: -0.3px;
+}
+
+QLabel#brandSubtitle {
+    font-size: 12px;
+    color: #64748b;
+    padding-bottom: 2px;
+}
+
+QLabel#emptyLabel {
+    font-size: 14px;
+    color: #64748b;
+    padding: 48px 24px;
+    background: #ffffff;
+    border: 1px dashed #cbd5e1;
+    border-radius: 14px;
+}
+
+QFrame[role="repoCard"] {
+    background: #ffffff;
+    border: 1px solid #dbe3ee;
+    border-radius: 14px;
+}
+
+QLabel[role="repoName"] {
+    font-size: 15px;
+    font-weight: 700;
+    color: #0f172a;
+}
+
+QLabel[role="repoPath"] {
+    font-size: 12px;
+    color: #64748b;
+}
+
+QLabel[role="repoStatus"] {
+    font-size: 12px;
+    color: #b45309;
+    background: #fff7ed;
+    border: 1px solid #fed7aa;
+    border-radius: 8px;
+    padding: 6px 8px;
+}
+
+QPushButton {
+    border-radius: 9px;
+    padding: 8px 14px;
+    font-weight: 600;
+    border: 1px solid transparent;
+}
+
+QPushButton:disabled {
+    color: #94a3b8;
+    background: #e2e8f0;
+    border-color: #e2e8f0;
+}
+
+QPushButton#addRepoButton {
+    background: #0f766e;
+    color: #ffffff;
+    border-color: #0f766e;
+    padding: 9px 16px;
+}
+
+QPushButton#addRepoButton:hover {
+    background: #0d9488;
+    border-color: #0d9488;
+}
+
+QPushButton#addRepoButton:pressed {
+    background: #115e59;
+}
+
+QPushButton#checkUpdatesButton {
+    background: #ffffff;
+    color: #334155;
+    border: 1px solid #cbd5e1;
+    padding: 9px 16px;
+}
+
+QPushButton#checkUpdatesButton:hover {
+    background: #f8fafc;
+    border-color: #94a3b8;
+}
+
+QPushButton#checkUpdatesButton:pressed {
+    background: #e2e8f0;
+}
+
+QPushButton[role="pullAction"] {
+    background: #eff6ff;
+    color: #1d4ed8;
+    border: 1px solid #bfdbfe;
+    min-width: 92px;
+}
+
+QPushButton[role="pullAction"]:hover {
+    background: #dbeafe;
+    border-color: #93c5fd;
+}
+
+QPushButton[role="pullAction"][hasCommits="true"] {
+    background: #2563eb;
+    color: #ffffff;
+    border-color: #2563eb;
+}
+
+QPushButton[role="pullAction"][hasCommits="true"]:hover {
+    background: #1d4ed8;
+}
+
+QPushButton[role="pushAction"] {
+    background: #f0fdfa;
+    color: #0f766e;
+    border: 1px solid #99f6e4;
+    min-width: 92px;
+}
+
+QPushButton[role="pushAction"]:hover {
+    background: #ccfbf1;
+    border-color: #5eead4;
+}
+
+QPushButton[role="pushAction"][hasCommits="true"] {
+    background: #0f766e;
+    color: #ffffff;
+    border-color: #0f766e;
+}
+
+QPushButton[role="pushAction"][hasCommits="true"]:hover {
+    background: #0d9488;
+}
+
+QPushButton[role="secondaryAction"] {
+    background: #ffffff;
+    color: #334155;
+    border: 1px solid #cbd5e1;
+    min-width: 72px;
+}
+
+QPushButton[role="secondaryAction"]:hover {
+    background: #f8fafc;
+    border-color: #94a3b8;
+}
+
+QPushButton[role="secondaryAction"]:pressed {
+    background: #e2e8f0;
+}
+
+QPushButton[role="ghostDanger"] {
+    background: transparent;
+    color: #94a3b8;
+    border: 1px solid transparent;
+    padding: 8px 12px;
+}
+
+QPushButton[role="ghostDanger"]:hover {
+    background: #fef2f2;
+    color: #dc2626;
+    border-color: #fecaca;
+}
+
+QScrollBar:vertical {
+    background: transparent;
+    width: 10px;
+    margin: 4px 2px;
+}
+
+QScrollBar::handle:vertical {
+    background: #c5d0de;
+    border-radius: 5px;
+    min-height: 28px;
+}
+
+QScrollBar::handle:vertical:hover {
+    background: #94a3b8;
+}
+
+QScrollBar::add-line:vertical,
+QScrollBar::sub-line:vertical,
+QScrollBar::add-page:vertical,
+QScrollBar::sub-page:vertical {
+    height: 0;
+    background: none;
+}
+"""
+
+
+def apply_theme(app: QApplication) -> None:
+    app.setStyle("Fusion")
+    app.setStyleSheet(APP_STYLESHEET)
+
+
+def set_widget_role(widget: QWidget, role: str) -> None:
+    widget.setProperty("role", role)
+    refresh_style(widget)
+
+
+def set_has_commits(widget: QWidget, has_commits: bool) -> None:
+    widget.setProperty("hasCommits", "true" if has_commits else "false")
+    refresh_style(widget)
+
+
+def refresh_style(widget: QWidget) -> None:
+    style = widget.style()
+    style.unpolish(widget)
+    style.polish(widget)
+    widget.update()
