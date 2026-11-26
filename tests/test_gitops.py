@@ -3,7 +3,15 @@ from __future__ import annotations
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from mugitus.gitops.service import fetch_status, is_git_repo, list_changed_files, pull, push
+from mugitus.gitops.service import (
+    browse_url_for_remote,
+    fetch_status,
+    is_git_repo,
+    list_changed_files,
+    pull,
+    push,
+    remote_origin_url,
+)
 
 
 def test_is_git_repo_false_for_missing(tmp_path: Path) -> None:
@@ -24,6 +32,9 @@ def test_fetch_status_counts() -> None:
             returncode=0,
             stdout=" M tracked.txt\n?? new_file.txt\nA  staged.txt\n",
             stderr="",
+        ),
+        ("remote", "get-url", "origin"): MagicMock(
+            returncode=0, stdout="git@github.com:acme/demo.git\n", stderr=""
         ),
         ("rev-parse", "--abbrev-ref", "@{upstream}"): MagicMock(
             returncode=0, stdout="origin/main\n", stderr=""
@@ -48,7 +59,26 @@ def test_fetch_status_counts() -> None:
     assert status.changed == 3
     assert status.branch == "main"
     assert status.upstream == "origin/main"
+    assert status.origin == "git@github.com:acme/demo.git"
     assert status.error is None
+
+
+def test_remote_origin_url(tmp_path: Path) -> None:
+    completed = MagicMock(returncode=0, stdout="https://github.com/acme/demo.git\n", stderr="")
+    with patch("mugitus.gitops.service.subprocess.run", return_value=completed):
+        assert remote_origin_url(tmp_path) == "https://github.com/acme/demo.git"
+
+
+def test_browse_url_for_remote() -> None:
+    assert browse_url_for_remote("git@github.com:acme/demo.git") == "https://github.com/acme/demo"
+    assert (
+        browse_url_for_remote("ssh://git@gitlab.com/acme/demo.git")
+        == "https://gitlab.com/acme/demo"
+    )
+    assert (
+        browse_url_for_remote("https://github.com/acme/demo.git") == "https://github.com/acme/demo"
+    )
+    assert browse_url_for_remote("") is None
 
 
 def test_push_failure_message() -> None:
@@ -68,6 +98,8 @@ def test_pull_success() -> None:
             return MagicMock(returncode=0, stdout="main\n", stderr="")
         if args == ("status", "--porcelain", "-uall"):
             return MagicMock(returncode=0, stdout="", stderr="")
+        if args == ("remote", "get-url", "origin"):
+            return MagicMock(returncode=0, stdout="https://github.com/acme/demo.git\n", stderr="")
         if args == ("rev-parse", "--abbrev-ref", "@{upstream}"):
             return MagicMock(returncode=0, stdout="origin/main\n", stderr="")
         if args[0] == "rev-list":

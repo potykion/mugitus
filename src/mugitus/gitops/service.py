@@ -21,6 +21,7 @@ class RepoStatus:
     branch: str | None
     upstream: str | None
     error: str | None = None
+    origin: str | None = None
 
 
 @dataclass(frozen=True)
@@ -37,6 +38,37 @@ def is_git_repo(path: Path) -> bool:
     return result.returncode == 0 and result.stdout.strip() == "true"
 
 
+def remote_origin_url(path: Path) -> str | None:
+    """Return the configured `origin` remote URL, if any."""
+    result = _run(["remote", "get-url", "origin"], path, check=False)
+    if result.returncode != 0:
+        return None
+    value = result.stdout.strip()
+    return value or None
+
+
+def browse_url_for_remote(url: str) -> str | None:
+    """Convert a git remote URL into an https URL suitable for a browser."""
+    value = url.strip()
+    if not value:
+        return None
+
+    if value.startswith("git@") and ":" in value:
+        host, repo_path = value.removeprefix("git@").split(":", 1)
+        return f"https://{host}/{repo_path.removesuffix('.git')}"
+
+    if value.startswith("ssh://"):
+        rest = value.removeprefix("ssh://")
+        if "@" in rest:
+            rest = rest.split("@", 1)[1]
+        return f"https://{rest.removesuffix('.git')}"
+
+    if value.startswith(("http://", "https://")):
+        return value.removesuffix(".git")
+
+    return None
+
+
 def fetch_status(path: Path, *, fetch: bool = True) -> RepoStatus:
     """Optionally fetch, then return ahead/behind/changed relative to upstream."""
     try:
@@ -44,6 +76,7 @@ def fetch_status(path: Path, *, fetch: bool = True) -> RepoStatus:
             _run(["fetch", "--prune"], path)
         branch = _run(["rev-parse", "--abbrev-ref", "HEAD"], path).stdout.strip() or None
         changed = _changed_count(path)
+        origin = remote_origin_url(path)
         upstream = _upstream(path)
         if upstream is None:
             return RepoStatus(
@@ -53,6 +86,7 @@ def fetch_status(path: Path, *, fetch: bool = True) -> RepoStatus:
                 branch=branch,
                 upstream=None,
                 error="No upstream branch",
+                origin=origin,
             )
         ahead = _count(path, f"{upstream}..HEAD")
         behind = _count(path, f"HEAD..{upstream}")
@@ -62,9 +96,17 @@ def fetch_status(path: Path, *, fetch: bool = True) -> RepoStatus:
             changed=changed,
             branch=branch,
             upstream=upstream,
+            origin=origin,
         )
     except GitError as exc:
-        return RepoStatus(ahead=0, behind=0, changed=0, branch=None, upstream=None, error=str(exc))
+        return RepoStatus(
+            ahead=0,
+            behind=0,
+            changed=0,
+            branch=None,
+            upstream=None,
+            error=str(exc),
+        )
 
 
 def push(path: Path) -> GitResult:

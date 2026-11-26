@@ -105,9 +105,7 @@ def test_status_updates_counts(qtbot, db_factory: SessionFactory, tmp_path: Path
         assert window._check_spinner.busy is False
 
 
-def test_local_poll_checks_without_fetch(
-    qtbot, db_factory: SessionFactory, tmp_path: Path
-) -> None:  # type: ignore[no-untyped-def]
+def test_local_poll_checks_without_fetch(qtbot, db_factory: SessionFactory, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
     repo_dir = tmp_path / "poll-repo"
     repo_dir.mkdir()
     with db_factory() as session:
@@ -122,9 +120,7 @@ def test_local_poll_checks_without_fetch(
     with patch.object(window, "_start_status_check") as start_check:
         window._poll_local_changes()
 
-    start_check.assert_called_once_with(
-        repo_id, repo_dir, fetch=False, silent=True
-    )
+    start_check.assert_called_once_with(repo_id, repo_dir, fetch=False, silent=True)
 
     row = window._rows[repo_id]
     row.set_busy(True, action="pull")
@@ -167,6 +163,40 @@ def test_path_click_opens_file_manager(qtbot, db_factory: SessionFactory, tmp_pa
     open_url.assert_called_once()
     opened = open_url.call_args.args[0]
     assert Path(opened.toLocalFile()) == repo_dir
+
+
+def test_origin_click_opens_browser(qtbot, db_factory: SessionFactory, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+    repo_dir = tmp_path / "origin-repo"
+    repo_dir.mkdir()
+    with db_factory() as session:
+        repo = add_repository(session, repo_dir)
+        repo_id = repo.id
+        session.commit()
+
+    with patch.object(MainWindow, "_poll_local_changes"):
+        window = MainWindow(session_factory=db_factory)
+    qtbot.addWidget(window)
+
+    window._on_status_ready(
+        repo_id,
+        RepoStatus(
+            ahead=0,
+            behind=0,
+            changed=0,
+            branch="main",
+            upstream="origin/main",
+            origin="git@github.com:acme/demo.git",
+        ),
+    )
+    row = window._rows[repo_id]
+    assert row.origin_url == "git@github.com:acme/demo.git"
+    assert not row.origin_label.isHidden()
+
+    with patch("mugitus.widgets.repo_row.QDesktopServices.openUrl") as open_url:
+        qtbot.mouseClick(row.origin_label, Qt.MouseButton.LeftButton)
+
+    open_url.assert_called_once()
+    assert open_url.call_args.args[0].toString() == "https://github.com/acme/demo"
 
 
 def test_changes_click_shows_files(  # type: ignore[no-untyped-def]

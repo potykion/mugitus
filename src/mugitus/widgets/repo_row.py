@@ -7,13 +7,22 @@ from typing import Literal
 
 from PySide6.QtCore import QEvent, QObject, Qt, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QMouseEvent
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout
+from PySide6.QtWidgets import (
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QMenu,
+    QPushButton,
+    QSizePolicy,
+    QVBoxLayout,
+)
 
+from mugitus.gitops.service import browse_url_for_remote
 from mugitus.theme import set_has_commits, set_widget_role
 from mugitus.widgets.spinner import ButtonBusySpinner
 
 BusyAction = Literal["pull", "push", "check"]
-_PATH_STYLE = "font-size:12px; color:#64748b;"
+_LINK_STYLE = "font-size:11px; color:#64748b;"
 
 
 class RepoRowWidget(QFrame):
@@ -32,11 +41,13 @@ class RepoRowWidget(QFrame):
         ahead: int = 0,
         behind: int = 0,
         changed: int = 0,
+        origin: str | None = None,
         parent: QFrame | None = None,
     ) -> None:
         super().__init__(parent)
         self.repo_id = repo_id
         self._repo_path = path
+        self._origin_url: str | None = None
         self._changed = 0
         self._busy_action: BusyAction | None = None
         self.setObjectName(f"repoRow_{repo_id}")
@@ -44,15 +55,15 @@ class RepoRowWidget(QFrame):
         set_widget_role(self, "repoCard")
 
         root = QVBoxLayout(self)
-        root.setContentsMargins(10, 6, 10, 6)
-        root.setSpacing(3)
+        root.setContentsMargins(8, 4, 8, 4)
+        root.setSpacing(2)
 
         main = QHBoxLayout()
-        main.setSpacing(8)
+        main.setSpacing(6)
         main.setContentsMargins(0, 0, 0, 0)
 
         info = QVBoxLayout()
-        info.setSpacing(1)
+        info.setSpacing(0)
         info.setContentsMargins(0, 0, 0, 0)
 
         self.name_label = QLabel(name)
@@ -70,11 +81,21 @@ class RepoRowWidget(QFrame):
         self._set_path_underline(False)
         self.path_label.installEventFilter(self)
 
+        self.origin_label = QLabel()
+        self.origin_label.setObjectName(f"repoOrigin_{repo_id}")
+        self.origin_label.setTextFormat(Qt.TextFormat.RichText)
+        self.origin_label.setWordWrap(False)
+        self.origin_label.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.origin_label.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        set_widget_role(self.origin_label, "repoOrigin")
+        self.origin_label.installEventFilter(self)
+
         info.addWidget(self.name_label)
         info.addWidget(self.path_label)
+        info.addWidget(self.origin_label)
 
         buttons = QHBoxLayout()
-        buttons.setSpacing(4)
+        buttons.setSpacing(3)
         buttons.setContentsMargins(0, 0, 0, 0)
         self.changes_button = QPushButton()
         self.changes_button.setObjectName(f"changesButton_{repo_id}")
@@ -92,20 +113,25 @@ class RepoRowWidget(QFrame):
         self.check_button.setObjectName(f"checkButton_{repo_id}")
         self.check_button.setToolTip("Check for updates")
         set_widget_role(self.check_button, "secondaryAction")
-        self.remove_button = QPushButton("Remove")
-        self.remove_button.setObjectName(f"removeButton_{repo_id}")
-        set_widget_role(self.remove_button, "ghostDanger")
+        self.more_button = QPushButton("···")
+        self.more_button.setObjectName(f"moreButton_{repo_id}")
+        self.more_button.setToolTip("More")
+        set_widget_role(self.more_button, "menuAction")
+
+        self._more_menu = QMenu(self.more_button)
+        remove_action = self._more_menu.addAction("Remove")
+        remove_action.triggered.connect(lambda: self.remove_clicked.emit(self.repo_id))
 
         for button in (
             self.changes_button,
             self.pull_button,
             self.push_button,
             self.check_button,
-            self.remove_button,
+            self.more_button,
         ):
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             button.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
-            button.setFixedHeight(26)
+            button.setFixedHeight(24)
 
         self._spinners: dict[BusyAction, ButtonBusySpinner] = {
             "pull": ButtonBusySpinner(self.pull_button, color="#1d4ed8"),
@@ -117,7 +143,7 @@ class RepoRowWidget(QFrame):
         buttons.addWidget(self.pull_button)
         buttons.addWidget(self.push_button)
         buttons.addWidget(self.check_button)
-        buttons.addWidget(self.remove_button)
+        buttons.addWidget(self.more_button)
 
         main.addLayout(info, stretch=1)
         main.addLayout(buttons)
@@ -131,22 +157,47 @@ class RepoRowWidget(QFrame):
         root.addWidget(self.status_label)
 
         self.set_counts(ahead=ahead, behind=behind, changed=changed)
+        self.set_origin(origin)
         self.clear_error()
 
         self.changes_button.clicked.connect(self._on_changes_button_clicked)
         self.pull_button.clicked.connect(lambda: self.pull_clicked.emit(self.repo_id))
         self.push_button.clicked.connect(lambda: self.push_clicked.emit(self.repo_id))
         self.check_button.clicked.connect(lambda: self.check_clicked.emit(self.repo_id))
-        self.remove_button.clicked.connect(lambda: self.remove_clicked.emit(self.repo_id))
+        self.more_button.clicked.connect(self._show_more_menu)
 
     @property
     def repo_path(self) -> str:
         return self._repo_path
 
+    @property
+    def origin_url(self) -> str | None:
+        return self._origin_url
+
+    def set_origin(self, origin: str | None) -> None:
+        self._origin_url = origin.strip() if origin else None
+        if self._origin_url is None:
+            self.origin_label.clear()
+            self.origin_label.setVisible(False)
+            self.origin_label.setToolTip("")
+            return
+
+        self.origin_label.setVisible(True)
+        self.origin_label.setToolTip(f"{self._origin_url}\nClick to open in browser")
+        self._set_origin_underline(False)
+
     def _set_path_underline(self, underlined: bool) -> None:
         decoration = "text-decoration:underline;" if underlined else "text-decoration:none;"
         self.path_label.setText(
-            f'<span style="{_PATH_STYLE}{decoration}">{escape(self._repo_path)}</span>'
+            f'<span style="{_LINK_STYLE}{decoration}">{escape(self._repo_path)}</span>'
+        )
+
+    def _set_origin_underline(self, underlined: bool) -> None:
+        if self._origin_url is None:
+            return
+        decoration = "text-decoration:underline;" if underlined else "text-decoration:none;"
+        self.origin_label.setText(
+            f'<span style="{_LINK_STYLE}{decoration}">{escape(self._origin_url)}</span>'
         )
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802
@@ -159,6 +210,22 @@ class RepoRowWidget(QFrame):
                 mouse_event = event if isinstance(event, QMouseEvent) else None
                 if mouse_event is not None and mouse_event.button() == Qt.MouseButton.LeftButton:
                     QDesktopServices.openUrl(QUrl.fromLocalFile(self._repo_path))
+                    return True
+        elif watched is self.origin_label:
+            if event.type() == QEvent.Type.Enter:
+                self._set_origin_underline(True)
+            elif event.type() == QEvent.Type.Leave:
+                self._set_origin_underline(False)
+            elif event.type() == QEvent.Type.MouseButtonRelease:
+                mouse_event = event if isinstance(event, QMouseEvent) else None
+                if (
+                    mouse_event is not None
+                    and mouse_event.button() == Qt.MouseButton.LeftButton
+                    and self._origin_url is not None
+                ):
+                    browse = browse_url_for_remote(self._origin_url)
+                    if browse is not None:
+                        QDesktopServices.openUrl(QUrl(browse))
                     return True
 
         return super().eventFilter(watched, event)
@@ -183,6 +250,9 @@ class RepoRowWidget(QFrame):
         if self._changed > 0:
             self.changes_clicked.emit(self.repo_id)
 
+    def _show_more_menu(self) -> None:
+        self._more_menu.exec(self.more_button.mapToGlobal(self.more_button.rect().bottomLeft()))
+
     @property
     def is_busy(self) -> bool:
         return self._busy_action is not None
@@ -203,7 +273,7 @@ class RepoRowWidget(QFrame):
         self.pull_button.setEnabled(not busy or active == "pull")
         self.push_button.setEnabled(not busy or active == "push")
         self.check_button.setEnabled(not busy or active == "check")
-        self.remove_button.setEnabled(not busy)
+        self.more_button.setEnabled(not busy)
 
     def set_error(self, message: str) -> None:
         self.status_label.setText(message)
