@@ -276,9 +276,7 @@ class MainWindow(QMainWindow):
         listing = QListWidget(dialog)
         listing.setToolTip("Double-click to open in the default editor")
         listing.addItems(files)
-        listing.itemActivated.connect(
-            lambda item, repo=path: self._open_changed_file(repo, item)
-        )
+        listing.itemActivated.connect(lambda item, repo=path: self._open_changed_file(repo, item))
         layout.addWidget(listing)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         buttons.rejected.connect(dialog.reject)
