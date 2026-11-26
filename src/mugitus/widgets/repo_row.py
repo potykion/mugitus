@@ -22,7 +22,7 @@ from mugitus.theme import set_has_commits, set_widget_role
 from mugitus.widgets.spinner import ButtonBusySpinner
 
 BusyAction = Literal["pull", "push", "check"]
-_LINK_STYLE = "font-size:11px; color:#64748b;"
+_LINK_STYLE = "font-size:12px; color:#64748b;"
 
 
 class RepoRowWidget(QFrame):
@@ -55,15 +55,15 @@ class RepoRowWidget(QFrame):
         set_widget_role(self, "repoCard")
 
         root = QVBoxLayout(self)
-        root.setContentsMargins(8, 4, 8, 4)
-        root.setSpacing(2)
+        root.setContentsMargins(10, 6, 10, 6)
+        root.setSpacing(3)
 
         main = QHBoxLayout()
-        main.setSpacing(6)
+        main.setSpacing(8)
         main.setContentsMargins(0, 0, 0, 0)
 
         info = QVBoxLayout()
-        info.setSpacing(0)
+        info.setSpacing(1)
         info.setContentsMargins(0, 0, 0, 0)
 
         self.name_label = QLabel(name)
@@ -95,7 +95,7 @@ class RepoRowWidget(QFrame):
         info.addWidget(self.origin_label)
 
         buttons = QHBoxLayout()
-        buttons.setSpacing(3)
+        buttons.setSpacing(4)
         buttons.setContentsMargins(0, 0, 0, 0)
         self.changes_button = QPushButton()
         self.changes_button.setObjectName(f"changesButton_{repo_id}")
@@ -131,7 +131,8 @@ class RepoRowWidget(QFrame):
         ):
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             button.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
-            button.setFixedHeight(24)
+            button.setFixedHeight(26)
+        self.more_button.setFixedWidth(22)
 
         self._spinners: dict[BusyAction, ButtonBusySpinner] = {
             "pull": ButtonBusySpinner(self.pull_button, color="#1d4ed8"),

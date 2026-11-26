@@ -356,6 +356,7 @@ class MainWindow(QMainWindow):
             )
 
         row.set_counts(ahead=status.ahead, behind=status.behind, changed=status.changed)
+        row.set_origin(status.origin)
 
         if silent:
             return
@@ -391,6 +392,7 @@ class MainWindow(QMainWindow):
                     changed=status.changed,
                 )
             row.set_counts(ahead=status.ahead, behind=status.behind, changed=status.changed)
+            row.set_origin(status.origin)
             if status.error:
                 row.set_error(status.error)
             else:

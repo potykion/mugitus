@@ -68,7 +68,8 @@ QLabel[role="repoName"] {
     color: #0f172a;
 }
 
-QLabel[role="repoPath"] {
+QLabel[role="repoPath"],
+QLabel[role="repoOrigin"] {
     font-size: 12px;
     color: #64748b;
 }
@@ -211,18 +212,25 @@ QPushButton[role="secondaryAction"]:pressed {
     background: #e2e8f0;
 }
 
-QPushButton[role="ghostDanger"] {
+QPushButton[role="menuAction"] {
     background: transparent;
     color: #94a3b8;
     border: 1px solid transparent;
-    padding: 2px 6px;
+    padding: 0;
     font-size: 12px;
+    min-width: 22px;
+    max-width: 22px;
 }
 
-QPushButton[role="ghostDanger"]:hover {
-    background: #fef2f2;
-    color: #dc2626;
-    border-color: #fecaca;
+QPushButton[role="menuAction"]:hover {
+    background: #f1f5f9;
+    color: #475569;
+    border-color: #e2e8f0;
+}
+
+QPushButton[role="menuAction"]:pressed {
+    background: #e2e8f0;
+    color: #334155;
 }
 
 QScrollBar:vertical {
