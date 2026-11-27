@@ -5,7 +5,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QThreadPool, QTimer, QUrl
+from PySide6.QtCore import QEvent, Qt, QThreadPool, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices, QShowEvent
 from PySide6.QtWidgets import (
     QApplication,
@@ -125,6 +125,11 @@ class MainWindow(QMainWindow):
     def showEvent(self, event: QShowEvent) -> None:
         super().showEvent(event)
         apply_caption_colors(self)
+
+    def changeEvent(self, event: QEvent) -> None:
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.ActivationChange and self.isActiveWindow():
+            self._poll_local_changes()
 
     def _reload_rows(self) -> None:
         while self.list_layout.count():
@@ -309,7 +314,7 @@ class MainWindow(QMainWindow):
         self._pool.start(worker)
 
     def _poll_local_changes(self) -> None:
-        """Refresh local uncommitted counts without fetching remotes."""
+        """Refresh local changed/ahead counts without fetching remotes."""
         if not self._rows or self._pending_checks > 0:
             return
         for repo_id, row in self._rows.items():

@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 from unittest.mock import patch
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QEvent, Qt
 from PySide6.QtWidgets import QLabel, QListWidgetItem, QPushButton
 
 from mugitus import __version__
@@ -146,6 +146,23 @@ def test_local_poll_checks_without_fetch(qtbot, db_factory: SessionFactory, tmp_
     assert window._pending_checks == 1
     assert window._check_spinner.busy is True
     assert row.changes_button.text() == "5 changes"
+
+
+def test_poll_on_window_activation(qtbot, db_factory: SessionFactory) -> None:  # type: ignore[no-untyped-def]
+    with patch.object(MainWindow, "_poll_local_changes"):
+        window = MainWindow(session_factory=db_factory)
+    qtbot.addWidget(window)
+
+    event = QEvent(QEvent.Type.ActivationChange)
+    with patch.object(window, "_poll_local_changes") as poll:
+        with patch.object(window, "isActiveWindow", return_value=True):
+            window.changeEvent(event)
+        poll.assert_called_once()
+
+        poll.reset_mock()
+        with patch.object(window, "isActiveWindow", return_value=False):
+            window.changeEvent(event)
+        poll.assert_not_called()
 
 
 def test_path_click_opens_file_manager(qtbot, db_factory: SessionFactory, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
