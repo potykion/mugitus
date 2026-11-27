@@ -43,7 +43,10 @@ def test_create_app_with_temp_db(qtbot, tmp_path: Path) -> None:  # type: ignore
         app, window = create_app([], db_path=tmp_path / "app.db")
     qtbot.addWidget(window)
     assert window.findChild(QLabel, "emptyLabel") is not None
-    assert app.styleHints().colorScheme() == Qt.ColorScheme.Light
+    assert app.styleSheet()
+    # Offscreen / headless Qt often keeps ColorScheme.Unknown even after setColorScheme.
+    scheme = app.styleHints().colorScheme()
+    assert scheme in {Qt.ColorScheme.Light, Qt.ColorScheme.Unknown}
 
 
 def test_add_repository_via_dialog(qtbot, db_factory: SessionFactory, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]

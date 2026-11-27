@@ -8,8 +8,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 # GUI apps on Windows flash a console for every console-subsystem child (git.exe)
-# unless CREATE_NO_WINDOW is set.
-_CREATIONFLAGS: int = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
+# unless CREATE_NO_WINDOW is set. getattr: attribute is Windows-only (mypy on Linux).
+_CREATIONFLAGS: int = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
 
 
 class GitError(Exception):

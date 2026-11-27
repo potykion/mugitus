@@ -31,7 +31,7 @@ def test_run_hides_console_on_windows(tmp_path: Path) -> None:
     with patch("mugitus.gitops.service.subprocess.run", return_value=completed) as run:
         assert is_git_repo(tmp_path) is True
 
-    expected = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
+    expected = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
     assert run.call_args.kwargs.get("creationflags") == expected
 
 
