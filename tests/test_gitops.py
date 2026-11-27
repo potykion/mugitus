@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import subprocess
+import sys
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -22,6 +24,15 @@ def test_is_git_repo_true(tmp_path: Path) -> None:
     completed = MagicMock(returncode=0, stdout="true\n", stderr="")
     with patch("mugitus.gitops.service.subprocess.run", return_value=completed):
         assert is_git_repo(tmp_path) is True
+
+
+def test_run_hides_console_on_windows(tmp_path: Path) -> None:
+    completed = MagicMock(returncode=0, stdout="true\n", stderr="")
+    with patch("mugitus.gitops.service.subprocess.run", return_value=completed) as run:
+        assert is_git_repo(tmp_path) is True
+
+    expected = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
+    assert run.call_args.kwargs.get("creationflags") == expected
 
 
 def test_fetch_status_counts() -> None:

@@ -3,8 +3,13 @@
 from __future__ import annotations
 
 import subprocess
+import sys
 from dataclasses import dataclass
 from pathlib import Path
+
+# GUI apps on Windows flash a console for every console-subsystem child (git.exe)
+# unless CREATE_NO_WINDOW is set.
+_CREATIONFLAGS: int = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
 
 
 class GitError(Exception):
@@ -178,6 +183,7 @@ def _run(
             encoding="utf-8",
             errors="replace",
             check=False,
+            creationflags=_CREATIONFLAGS,
         )
     except FileNotFoundError as exc:
         raise GitError("git executable not found on PATH") from exc
