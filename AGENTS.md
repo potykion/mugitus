@@ -31,7 +31,7 @@
   - `__main__.py` — `python -m mugitus`
 - `tests/` — unit/UI-тесты (offscreen Qt в CI)
 - `mugitus.spec` — one-file Windows exe, без консоли
-- `.github/workflows/ci.yml` — QA параллельно → build → release `latest`
+- `.github/workflows/ci.yml` — QA + build параллельно → release `latest`
 
 ## Команды
 
@@ -50,10 +50,10 @@ Lockfile: `uv.lock` — всегда коммитить. Зависимости 
 ## CI / релизы
 
 - На PR и push: jobs `ruff`, `mypy`, `pytest` параллельно
-- На push в `main` после QA: Windows exe → artifact + GitHub Release tag `latest`
+- На push в `main`: `build-exe` параллельно с QA → artifact; `release` только после успеха QA + build
 - Публичная ссылка: `https://github.com/potykion/mugitus/releases/latest/download/mugitus.exe`
 
-Не ломай gate: build не должен стартовать, если QA упал.
+Не ломай gate: release не должен публиковать `latest`, если QA упал.
 
 ## Конвенции
 

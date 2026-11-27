@@ -63,11 +63,8 @@ jobs:
 
   build:
     name: build-exe
-    needs: [ruff, mypy, test]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: windows-latest
-    permissions:
-      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
@@ -83,13 +80,26 @@ jobs:
           name: mugitus-windows
           path: dist/mugitus.exe
           if-no-files-found: error
+
+  release:
+    name: release
+    needs: [ruff, mypy, test, build]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: mugitus-windows
       - name: Publish latest release
-        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete latest --yes --cleanup-tag || true
-          gh release create latest "dist/mugitus.exe" \
+          gh release create latest "mugitus.exe" \
+            --repo "${GITHUB_REPOSITORY}" \
             --title "Latest" \
             --notes "Automated Windows build from \`${GITHUB_SHA}\`.
 
