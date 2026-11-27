@@ -7,6 +7,7 @@ import sys
 from PySide6.QtWidgets import QWidget
 
 # dwmapi.h — available since Windows 11 (build 22000+)
+_DWMWA_USE_IMMERSIVE_DARK_MODE = 20
 _DWMWA_BORDER_COLOR = 34
 _DWMWA_CAPTION_COLOR = 35
 _DWMWA_TEXT_COLOR = 36
@@ -50,15 +51,22 @@ def apply_caption_colors(
         return False
 
     border_color = background if border is None else border
+
+    # WinDLL (not windll) so mypy on non-Windows CI accepts the import.
+    dwm = ctypes.WinDLL("dwmapi")
+    ok = True
+
+    # Keep the native title bar light even when Windows itself is dark.
+    dark_mode = c_int(0)
+    dark_attr = c_int(_DWMWA_USE_IMMERSIVE_DARK_MODE)
+    if int(dwm.DwmSetWindowAttribute(hwnd, dark_attr, byref(dark_mode), sizeof(dark_mode))) != 0:
+        ok = False
+
     attributes = (
         (_DWMWA_CAPTION_COLOR, hex_to_colorref(background)),
         (_DWMWA_BORDER_COLOR, hex_to_colorref(border_color)),
         (_DWMWA_TEXT_COLOR, hex_to_colorref(text)),
     )
-
-    # WinDLL (not windll) so mypy on non-Windows CI accepts the import.
-    dwm = ctypes.WinDLL("dwmapi")
-    ok = True
     for attribute, color in attributes:
         value = DWORD(color)
         result = int(dwm.DwmSetWindowAttribute(hwnd, c_int(attribute), byref(value), sizeof(value)))

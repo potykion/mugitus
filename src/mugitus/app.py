@@ -281,6 +281,8 @@ class MainWindow(QMainWindow):
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         buttons.rejected.connect(dialog.reject)
         layout.addWidget(buttons)
+        _ = dialog.winId()
+        apply_caption_colors(dialog)
         dialog.exec()
 
     def _open_changed_file(self, repo_path: Path, item: QListWidgetItem) -> None:

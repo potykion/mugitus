@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication, QWidget
 
 APP_STYLESHEET = """
@@ -14,6 +15,38 @@ QWidget {
 QMainWindow,
 QDialog {
     background: #eef2f6;
+}
+
+QListWidget {
+    background: #ffffff;
+    color: #1e293b;
+    border: 1px solid #dbe3ee;
+    border-radius: 10px;
+    padding: 4px;
+    outline: none;
+}
+
+QListWidget::item {
+    color: #1e293b;
+    padding: 6px 8px;
+    border-radius: 6px;
+}
+
+QListWidget::item:selected {
+    background: #e0f2fe;
+    color: #0f172a;
+}
+
+QListWidget::item:hover:!selected {
+    background: #f1f5f9;
+}
+
+QMessageBox {
+    background: #eef2f6;
+}
+
+QMessageBox QLabel {
+    color: #1e293b;
 }
 
 QStatusBar {
@@ -260,7 +293,10 @@ QScrollBar::sub-page:vertical {
 
 
 def apply_theme(app: QApplication) -> None:
+    """Force the light Fusion look even when the OS is in dark mode."""
     app.setStyle("Fusion")
+    # Qt 6.8+: override system appearance so palettes stay light.
+    app.styleHints().setColorScheme(Qt.ColorScheme.Light)
     app.setStyleSheet(APP_STYLESHEET)
 
 
