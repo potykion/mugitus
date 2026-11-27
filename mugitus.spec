@@ -5,6 +5,13 @@ from PyInstaller.utils.hooks import collect_all
 
 alembic_datas, alembic_binaries, alembic_hiddenimports = collect_all("alembic")
 
+# env.py / versions are shipped as datas and loaded at runtime by Alembic,
+# so PyInstaller cannot discover their imports — list them explicitly.
+extra_hiddenimports = [
+    "logging.config",
+    "mugitus.db.models",
+]
+
 a = Analysis(
     ["src/mugitus/__main__.py"],
     pathex=["src"],
@@ -13,7 +20,7 @@ a = Analysis(
     + [
         ("src/mugitus/alembic", "mugitus/alembic"),
     ],
-    hiddenimports=alembic_hiddenimports,
+    hiddenimports=[*alembic_hiddenimports, *extra_hiddenimports],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
