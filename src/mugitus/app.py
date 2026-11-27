@@ -5,8 +5,8 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, Qt, QThreadPool, QTimer, QUrl
-from PySide6.QtGui import QDesktopServices, QShowEvent
+from PySide6.QtCore import QEvent, QSize, Qt, QThreadPool, QTimer, QUrl
+from PySide6.QtGui import QDesktopServices, QIcon, QShowEvent
 from PySide6.QtWidgets import (
     QApplication,
     QDialog,
@@ -48,7 +48,7 @@ class MainWindow(QMainWindow):
     def __init__(self, session_factory: SessionFactory | None = None) -> None:
         super().__init__()
         self.setWindowTitle("Mugitus")
-        self.setMinimumSize(770, 480)
+        self.setMinimumSize(800, 480)
 
         self._session_factory = session_factory or init_db()
         self._pool = QThreadPool.globalInstance()
@@ -410,19 +410,56 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(result.message, 5000)
 
 
+APP_USER_MODEL_ID = "com.mugitus.app"
+
+
+def _app_icon() -> QIcon:
+    """Load multi-size icons so Windows keeps scale detail at taskbar sizes."""
+    resources = Path(__file__).resolve().parent / "resources"
+    icon = QIcon()
+    for size in (16, 24, 32, 48, 64, 128, 256):
+        path = resources / f"mugitus-{size}.png"
+        if path.is_file():
+            icon.addFile(str(path), QSize(size, size))
+    if icon.isNull():
+        for name in ("mugitus.ico", "mugitus.png"):
+            path = resources / name
+            if path.is_file():
+                return QIcon(str(path))
+    return icon
+
+
+def _set_windows_app_id(app_id: str = APP_USER_MODEL_ID) -> None:
+    """Detach from python.exe taskbar grouping when running via uv/python."""
+    if sys.platform != "win32":
+        return
+    try:
+        import ctypes
+
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(app_id)
+    except (AttributeError, OSError):
+        return
+
+
 def create_app(
     argv: list[str] | None = None,
     *,
     session_factory: SessionFactory | None = None,
     db_path: Path | None = None,
 ) -> tuple[QApplication, MainWindow]:
+    _set_windows_app_id()
     existing = QApplication.instance()
     app = existing if isinstance(existing, QApplication) else QApplication(argv or sys.argv)
     apply_theme(app)
+    icon = _app_icon()
+    if not icon.isNull():
+        app.setWindowIcon(icon)
     factory = session_factory
     if factory is None:
         factory = init_db(db_path=db_path)
     window = MainWindow(session_factory=factory)
+    if not icon.isNull():
+        window.setWindowIcon(icon)
     return app, window
 
 

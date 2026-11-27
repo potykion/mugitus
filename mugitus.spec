@@ -19,6 +19,7 @@ a = Analysis(
     datas=alembic_datas
     + [
         ("src/mugitus/alembic", "mugitus/alembic"),
+        ("src/mugitus/resources", "mugitus/resources"),
     ],
     hiddenimports=[*alembic_hiddenimports, *extra_hiddenimports],
     hookspath=[],
@@ -50,4 +51,5 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
+    icon="assets/mugitus.ico",
 )
