@@ -22,6 +22,7 @@ class Repository(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     path: Mapped[str] = mapped_column(String(1024), unique=True, nullable=False)
     name: Mapped[str] = mapped_column(String(255), nullable=False)
+    sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     ahead_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     behind_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     changed_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)

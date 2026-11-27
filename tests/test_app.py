@@ -287,3 +287,34 @@ def test_changes_hidden_when_clean(qtbot, db_factory: SessionFactory, tmp_path: 
     with patch("mugitus.app.list_changed_files") as list_files:
         row.changes_button.click()
     list_files.assert_not_called()
+
+
+def test_reorder_persists_and_reloads(qtbot, db_factory: SessionFactory, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+    first = tmp_path / "alpha"
+    second = tmp_path / "beta"
+    first.mkdir()
+    second.mkdir()
+    with db_factory() as session:
+        a = add_repository(session, first)
+        b = add_repository(session, second)
+        a_id, b_id = a.id, b.id
+        session.commit()
+
+    with patch.object(MainWindow, "_poll_local_changes"):
+        window = MainWindow(session_factory=db_factory)
+    qtbot.addWidget(window)
+
+    assert window.list_container.ordered_ids() == [a_id, b_id]
+    assert window.list_container._move_repo(a_id, 2) is True
+    assert window.list_container.ordered_ids() == [b_id, a_id]
+    window._on_order_changed(window.list_container.ordered_ids())
+
+    with db_factory() as session:
+        assert [repo.id for repo in list_repositories(session)] == [b_id, a_id]
+
+    with patch.object(MainWindow, "_poll_local_changes"):
+        reloaded = MainWindow(session_factory=db_factory)
+    qtbot.addWidget(reloaded)
+    assert reloaded.list_container.ordered_ids() == [b_id, a_id]
+    assert reloaded._rows[b_id].acceptDrops() is True
+    assert reloaded._rows[b_id].drag_handle.toolTip() == "Drag to reorder"

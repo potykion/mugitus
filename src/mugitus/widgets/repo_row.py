@@ -5,9 +5,10 @@ from __future__ import annotations
 from html import escape
 from typing import Literal
 
-from PySide6.QtCore import QEvent, QObject, Qt, QUrl, Signal
-from PySide6.QtGui import QDesktopServices, QMouseEvent
+from PySide6.QtCore import QEvent, QMimeData, QObject, QPoint, Qt, QUrl, Signal
+from PySide6.QtGui import QDesktopServices, QDrag, QMouseEvent
 from PySide6.QtWidgets import (
+    QApplication,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -22,6 +23,7 @@ from mugitus.theme import set_has_commits, set_widget_role
 from mugitus.widgets.spinner import ButtonBusySpinner
 
 BusyAction = Literal["pull", "push", "check"]
+REPO_ID_MIME = "application/x-mugitus-repo-id"
 _LINK_STYLE = "font-size:12px; color:#64748b;"
 
 
@@ -50,6 +52,7 @@ class RepoRowWidget(QFrame):
         self._origin_url: str | None = None
         self._changed = 0
         self._busy_action: BusyAction | None = None
+        self._drag_start: QPoint | None = None
         self.setObjectName(f"repoRow_{repo_id}")
         self.setFrameShape(QFrame.Shape.NoFrame)
         set_widget_role(self, "repoCard")
@@ -61,6 +64,15 @@ class RepoRowWidget(QFrame):
         main = QHBoxLayout()
         main.setSpacing(8)
         main.setContentsMargins(0, 0, 0, 0)
+
+        self.drag_handle = QLabel("⠿")
+        self.drag_handle.setObjectName(f"dragHandle_{repo_id}")
+        self.drag_handle.setToolTip("Drag to reorder")
+        self.drag_handle.setCursor(Qt.CursorShape.SizeAllCursor)
+        self.drag_handle.setFixedWidth(16)
+        self.drag_handle.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        set_widget_role(self.drag_handle, "dragHandle")
+        self.drag_handle.installEventFilter(self)
 
         info = QVBoxLayout()
         info.setSpacing(1)
@@ -146,6 +158,7 @@ class RepoRowWidget(QFrame):
         buttons.addWidget(self.check_button)
         buttons.addWidget(self.more_button)
 
+        main.addWidget(self.drag_handle, alignment=Qt.AlignmentFlag.AlignVCenter)
         main.addLayout(info, stretch=1)
         main.addLayout(buttons)
 
@@ -202,6 +215,8 @@ class RepoRowWidget(QFrame):
         )
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802
+        if watched is self.drag_handle:
+            return self._handle_drag_events(event)
         if watched is self.path_label:
             if event.type() == QEvent.Type.Enter:
                 self._set_path_underline(True)
@@ -230,6 +245,39 @@ class RepoRowWidget(QFrame):
                     return True
 
         return super().eventFilter(watched, event)
+
+    def _handle_drag_events(self, event: QEvent) -> bool:
+        if event.type() == QEvent.Type.MouseButtonPress:
+            mouse_event = event if isinstance(event, QMouseEvent) else None
+            if mouse_event is not None and mouse_event.button() == Qt.MouseButton.LeftButton:
+                self._drag_start = mouse_event.position().toPoint()
+                return True
+        elif event.type() == QEvent.Type.MouseMove:
+            mouse_event = event if isinstance(event, QMouseEvent) else None
+            if (
+                mouse_event is not None
+                and self._drag_start is not None
+                and mouse_event.buttons() & Qt.MouseButton.LeftButton
+            ):
+                delta = mouse_event.position().toPoint() - self._drag_start
+                if delta.manhattanLength() >= QApplication.startDragDistance():
+                    self._drag_start = None
+                    self._start_drag()
+                return True
+        elif event.type() == QEvent.Type.MouseButtonRelease:
+            self._drag_start = None
+            return True
+        return False
+
+    def _start_drag(self) -> None:
+        mime = QMimeData()
+        mime.setData(REPO_ID_MIME, str(self.repo_id).encode("utf-8"))
+        drag = QDrag(self)
+        drag.setMimeData(mime)
+        pixmap = self.grab()
+        drag.setPixmap(pixmap)
+        drag.setHotSpot(QPoint(16, pixmap.height() // 2))
+        drag.exec(Qt.DropAction.MoveAction, Qt.DropAction.MoveAction)
 
     def set_counts(self, *, ahead: int, behind: int, changed: int) -> None:
         self._changed = changed

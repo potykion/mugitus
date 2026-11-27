@@ -71,3 +71,4 @@ Lockfile: `uv.lock` — всегда коммитить. Зависимости 
 3. Push / Pull с отображением числа коммитов ahead/behind
 4. Кнопка Check for Updates — `git fetch` + пересчёт счётчиков для всех репо
 5. Фоновый poll локальных uncommitted + ahead (для push) каждые 30 с и при фокусе окна (`fetch=False`, без busy UI)
+6. Drag-and-drop реордер репозиториев (поле `sort_order`, ручка ⠿)

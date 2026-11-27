@@ -95,6 +95,17 @@ QFrame[role="repoCard"] {
     border-radius: 14px;
 }
 
+QLabel[role="dragHandle"] {
+    color: #94a3b8;
+    font-size: 14px;
+    font-weight: 700;
+    padding: 0 2px;
+}
+
+QLabel[role="dragHandle"]:hover {
+    color: #64748b;
+}
+
 QLabel[role="repoName"] {
     font-size: 15px;
     font-weight: 700;

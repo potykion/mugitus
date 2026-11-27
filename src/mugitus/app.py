@@ -26,10 +26,17 @@ from PySide6.QtWidgets import (
 )
 
 from mugitus.db.session import SessionFactory, get_session, init_db
-from mugitus.db.store import add_repository, list_repositories, remove_repository, update_counts
+from mugitus.db.store import (
+    add_repository,
+    list_repositories,
+    remove_repository,
+    reorder_repositories,
+    update_counts,
+)
 from mugitus.dwm import apply_caption_colors
 from mugitus.gitops.service import GitError, GitResult, RepoStatus, is_git_repo, list_changed_files
 from mugitus.theme import apply_theme
+from mugitus.widgets.repo_list import RepoListContainer
 from mugitus.widgets.repo_row import BusyAction, RepoRowWidget
 from mugitus.widgets.spinner import ButtonBusySpinner
 from mugitus.workers import ActionWorker, StatusWorker, WorkerSignals
@@ -41,7 +48,7 @@ class MainWindow(QMainWindow):
     def __init__(self, session_factory: SessionFactory | None = None) -> None:
         super().__init__()
         self.setWindowTitle("Mugitus")
-        self.setMinimumSize(720, 480)
+        self.setMinimumSize(770, 480)
 
         self._session_factory = session_factory or init_db()
         self._pool = QThreadPool.globalInstance()
@@ -91,12 +98,8 @@ class MainWindow(QMainWindow):
         self.empty_label.setObjectName("emptyLabel")
         self.empty_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
-        self.list_container = QWidget()
-        self.list_container.setObjectName("listContainer")
-        self.list_layout = QVBoxLayout(self.list_container)
-        self.list_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
-        self.list_layout.setContentsMargins(0, 0, 0, 0)
-        self.list_layout.setSpacing(6)
+        self.list_container = RepoListContainer()
+        self.list_container.order_changed.connect(self._on_order_changed)
 
         self.repo_scroll = QScrollArea()
         self.repo_scroll.setObjectName("repoScroll")
@@ -132,13 +135,7 @@ class MainWindow(QMainWindow):
             self._poll_local_changes()
 
     def _reload_rows(self) -> None:
-        while self.list_layout.count():
-            item = self.list_layout.takeAt(0)
-            if item is None:
-                break
-            widget = item.widget()
-            if widget is not None:
-                widget.deleteLater()
+        self.list_container.clear_rows()
         self._rows.clear()
 
         with get_session(self._session_factory) as session:
@@ -176,7 +173,7 @@ class MainWindow(QMainWindow):
         row.check_clicked.connect(self._on_check_one)
         row.remove_clicked.connect(self._on_remove)
         row.changes_clicked.connect(self._on_changes_clicked)
-        self.list_layout.addWidget(row)
+        self.list_container.add_row(row)
         self._rows[repo_id] = row
 
     def _update_empty_state(self) -> None:
@@ -184,6 +181,13 @@ class MainWindow(QMainWindow):
         self.empty_label.setVisible(empty)
         self.repo_scroll.setVisible(not empty)
         self.check_button.setEnabled(not empty)
+
+    def _on_order_changed(self, ordered_ids: object) -> None:
+        assert isinstance(ordered_ids, list)
+        ids = [int(repo_id) for repo_id in ordered_ids]
+        with get_session(self._session_factory) as session:
+            reorder_repositories(session, ids)
+        self.statusBar().showMessage("Order saved", 2000)
 
     def _on_add_repository(self) -> None:
         selected = QFileDialog.getExistingDirectory(self, "Select Git Repository")
@@ -225,7 +229,7 @@ class MainWindow(QMainWindow):
 
         row = self._rows.pop(repo_id, None)
         if row is not None:
-            self.list_layout.removeWidget(row)
+            self.list_container.remove_row(row)
             row.deleteLater()
         self._update_empty_state()
         self.statusBar().showMessage("Repository removed", 3000)
