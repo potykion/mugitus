@@ -21,7 +21,8 @@ def launch_command() -> str:
 
 
 def is_enabled() -> bool:
-    if not is_supported():
+    # Direct sys.platform check so mypy on non-Windows skips winreg.
+    if sys.platform != "win32":
         return False
     import winreg
 
@@ -35,7 +36,8 @@ def is_enabled() -> bool:
 
 def set_enabled(enabled: bool) -> None:
     """Enable or disable launch at Windows logon for the current user."""
-    if not is_supported():
+    # Direct sys.platform check so mypy on non-Windows skips winreg.
+    if sys.platform != "win32":
         raise RuntimeError("Launch at startup is only supported on Windows")
 
     import winreg

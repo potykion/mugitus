@@ -26,7 +26,7 @@ def test_is_enabled_missing_value() -> None:
     mock_winreg = MagicMock()
     mock_winreg.OpenKey.side_effect = OSError("missing")
     with (
-        patch.object(autostart, "is_supported", return_value=True),
+        patch.object(sys, "platform", "win32"),
         patch.dict("sys.modules", {"winreg": mock_winreg}),
     ):
         assert autostart.is_enabled() is False
@@ -41,7 +41,7 @@ def test_set_enabled_writes_and_deletes() -> None:
     mock_winreg.OpenKey.return_value.__enter__.return_value = mock_key
 
     with (
-        patch.object(autostart, "is_supported", return_value=True),
+        patch.object(sys, "platform", "win32"),
         patch.object(autostart, "launch_command", return_value='"C:\\mugitus.exe"'),
         patch.dict("sys.modules", {"winreg": mock_winreg}),
     ):
@@ -60,7 +60,7 @@ def test_set_enabled_writes_and_deletes() -> None:
 
 def test_set_enabled_rejects_non_windows() -> None:
     with (
-        patch.object(autostart, "is_supported", return_value=False),
+        patch.object(sys, "platform", "linux"),
         pytest.raises(RuntimeError, match="Windows"),
     ):
         autostart.set_enabled(True)
