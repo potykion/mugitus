@@ -60,6 +60,7 @@ Lockfile: `uv.lock` — всегда коммитить. Зависимости 
 
 - Код и публичные строки UI пока на английском; комментарии/docs агентам — можно на русском
 - Strict mypy; для `PySide6.*` и `alembic.*` разрешён `ignore_missing_imports`
+- Перед коммитом/пушем и в конце чат-сессии с правками кода — всегда прогонять QA локально: `uv run ruff check .`, `uv run ruff format --check .`, `uv run mypy` (для win32-only кода ещё `uv run mypy --platform linux`), `uv run pytest`. Не пушить, пока локальный QA красный
 - Не коммить `.venv/`, `dist/`, `build/`, `__pycache__/`
 - Не пушь `--force` в `main`
 - Коммиты — только по явной просьбе пользователя (если агент работает в Cursor)
