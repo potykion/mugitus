@@ -57,6 +57,48 @@ QStatusBar {
     font-size: 12px;
 }
 
+QMenuBar {
+    background: #eef2f6;
+    color: #334155;
+    border-bottom: 1px solid #d7dee8;
+    padding: 2px 6px;
+}
+
+QMenuBar::item {
+    background: transparent;
+    padding: 4px 10px;
+    border-radius: 4px;
+}
+
+QMenuBar::item:selected {
+    background: #e2e8f0;
+    color: #0f172a;
+}
+
+QMenu {
+    background: #ffffff;
+    color: #1e293b;
+    border: 1px solid #dbe3ee;
+    border-radius: 8px;
+    padding: 4px;
+}
+
+QMenu::item {
+    padding: 6px 24px 6px 12px;
+    border-radius: 4px;
+}
+
+QMenu::item:selected {
+    background: #e0f2fe;
+    color: #0f172a;
+}
+
+QMenu::indicator {
+    width: 14px;
+    height: 14px;
+    margin-left: 6px;
+}
+
 QScrollArea#repoScroll {
     background: transparent;
     border: none;

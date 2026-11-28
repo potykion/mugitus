@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 from PySide6.QtCore import QEvent, QSize, Qt, QThreadPool, QTimer, QUrl
-from PySide6.QtGui import QDesktopServices, QIcon, QShowEvent
+from PySide6.QtGui import QAction, QDesktopServices, QIcon, QShowEvent
 from PySide6.QtWidgets import (
     QApplication,
     QDialog,
@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from mugitus import autostart
 from mugitus.db.session import SessionFactory, get_session, init_db
 from mugitus.db.store import (
     add_repository,
@@ -117,6 +118,8 @@ class MainWindow(QMainWindow):
         self.add_button.clicked.connect(self._on_add_repository)
         self.check_button.clicked.connect(self._on_check_updates)
 
+        self._setup_menu()
+
         self._local_poll_timer = QTimer(self)
         self._local_poll_timer.setInterval(LOCAL_POLL_INTERVAL_MS)
         self._local_poll_timer.timeout.connect(self._poll_local_changes)
@@ -124,6 +127,32 @@ class MainWindow(QMainWindow):
         self._reload_rows()
         self._local_poll_timer.start()
         self._poll_local_changes()
+
+    def _setup_menu(self) -> None:
+        settings_menu = self.menuBar().addMenu("&Settings")
+        self.launch_at_startup_action = QAction("Launch at Windows startup", self)
+        self.launch_at_startup_action.setObjectName("launchAtStartupAction")
+        self.launch_at_startup_action.setCheckable(True)
+        supported = autostart.is_supported()
+        self.launch_at_startup_action.setEnabled(supported)
+        if supported:
+            self.launch_at_startup_action.setChecked(autostart.is_enabled())
+            self.launch_at_startup_action.toggled.connect(self._on_launch_at_startup_toggled)
+        else:
+            self.launch_at_startup_action.setToolTip("Only available on Windows")
+        settings_menu.addAction(self.launch_at_startup_action)
+
+    def _on_launch_at_startup_toggled(self, checked: bool) -> None:
+        try:
+            autostart.set_enabled(checked)
+        except OSError as exc:
+            self.launch_at_startup_action.blockSignals(True)
+            self.launch_at_startup_action.setChecked(autostart.is_enabled())
+            self.launch_at_startup_action.blockSignals(False)
+            QMessageBox.warning(self, "Launch at startup", str(exc))
+            return
+        message = "Will launch at Windows startup" if checked else "Removed from Windows startup"
+        self.statusBar().showMessage(message, 4000)
 
     def showEvent(self, event: QShowEvent) -> None:
         super().showEvent(event)

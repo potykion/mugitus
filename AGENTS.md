@@ -21,6 +21,7 @@
 
 - `src/mugitus/` — пакет приложения
   - `app.py` — `MainWindow`, `create_app`, `run`
+  - `autostart.py` — опция Launch at Windows startup (HKCU Run)
   - `paths.py` — каталог данных и URL SQLite
   - `db/` — модели, session, store, migrate
   - `alembic/` — миграции (upgrade на старте)
@@ -72,3 +73,4 @@ Lockfile: `uv.lock` — всегда коммитить. Зависимости 
 4. Кнопка Check for Updates — `git fetch` + пересчёт счётчиков для всех репо
 5. Фоновый poll локальных uncommitted + ahead (для push) каждые 30 с и при фокусе окна (`fetch=False`, без busy UI)
 6. Drag-and-drop реордер репозиториев (поле `sort_order`, ручка ⠿)
+7. Settings → Launch at Windows startup (HKCU `...\Run`, только Windows)
