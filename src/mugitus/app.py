@@ -126,7 +126,7 @@ class MainWindow(QMainWindow):
 
         self._reload_rows()
         self._local_poll_timer.start()
-        self._poll_local_changes()
+        self._on_check_updates()
 
     def _setup_menu(self) -> None:
         settings_menu = self.menuBar().addMenu("&Settings")

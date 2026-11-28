@@ -68,7 +68,7 @@ def test_set_enabled_rejects_non_windows() -> None:
 
 def test_menu_action_toggles_autostart(qtbot, db_factory) -> None:  # type: ignore[no-untyped-def]
     with (
-        patch.object(MainWindow, "_poll_local_changes"),
+        patch.object(MainWindow, "_on_check_updates"),
         patch("mugitus.app.autostart.is_supported", return_value=True),
         patch("mugitus.app.autostart.is_enabled", return_value=False),
     ):
@@ -87,7 +87,7 @@ def test_menu_action_toggles_autostart(qtbot, db_factory) -> None:  # type: igno
 
 def test_menu_action_disabled_off_windows(qtbot, db_factory) -> None:  # type: ignore[no-untyped-def]
     with (
-        patch.object(MainWindow, "_poll_local_changes"),
+        patch.object(MainWindow, "_on_check_updates"),
         patch("mugitus.app.autostart.is_supported", return_value=False),
     ):
         window = MainWindow(session_factory=db_factory)

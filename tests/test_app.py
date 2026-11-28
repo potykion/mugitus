@@ -24,7 +24,7 @@ def test_hex_to_colorref() -> None:
 
 
 def test_main_window_empty_state(qtbot, db_factory: SessionFactory) -> None:  # type: ignore[no-untyped-def]
-    with patch.object(MainWindow, "_poll_local_changes"):
+    with patch.object(MainWindow, "_on_check_updates"):
         window = MainWindow(session_factory=db_factory)
     qtbot.addWidget(window)
 
@@ -39,7 +39,7 @@ def test_main_window_empty_state(qtbot, db_factory: SessionFactory) -> None:  # 
 
 
 def test_create_app_with_temp_db(qtbot, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
-    with patch.object(MainWindow, "_poll_local_changes"):
+    with patch.object(MainWindow, "_on_check_updates"):
         app, window = create_app([], db_path=tmp_path / "app.db")
     qtbot.addWidget(window)
     assert window.findChild(QLabel, "emptyLabel") is not None
@@ -53,7 +53,7 @@ def test_add_repository_via_dialog(qtbot, db_factory: SessionFactory, tmp_path: 
     repo_dir = tmp_path / "demo-repo"
     repo_dir.mkdir()
 
-    with patch.object(MainWindow, "_poll_local_changes"):
+    with patch.object(MainWindow, "_on_check_updates"):
         window = MainWindow(session_factory=db_factory)
     qtbot.addWidget(window)
 
@@ -80,7 +80,7 @@ def test_status_updates_counts(qtbot, db_factory: SessionFactory, tmp_path: Path
         repo_id = repo.id
         session.commit()
 
-    with patch.object(MainWindow, "_poll_local_changes"):
+    with patch.object(MainWindow, "_on_check_updates"):
         window = MainWindow(session_factory=db_factory)
     qtbot.addWidget(window)
 
@@ -109,6 +109,31 @@ def test_status_updates_counts(qtbot, db_factory: SessionFactory, tmp_path: Path
         assert window._check_spinner.busy is False
 
 
+def test_startup_checks_all_repos_with_fetch(  # type: ignore[no-untyped-def]
+    qtbot, db_factory: SessionFactory, tmp_path: Path
+) -> None:
+    first = tmp_path / "startup-a"
+    second = tmp_path / "startup-b"
+    first.mkdir()
+    second.mkdir()
+    with db_factory() as session:
+        a = add_repository(session, first)
+        b = add_repository(session, second)
+        a_id, b_id = a.id, b.id
+        session.commit()
+
+    with patch.object(MainWindow, "_start_status_check") as start_check:
+        window = MainWindow(session_factory=db_factory)
+    qtbot.addWidget(window)
+
+    assert window._pending_checks == 2
+    assert window._check_spinner.busy is True
+    assert {(call.args[0], call.kwargs.get("fetch")) for call in start_check.call_args_list} == {
+        (a_id, True),
+        (b_id, True),
+    }
+
+
 def test_local_poll_checks_without_fetch(qtbot, db_factory: SessionFactory, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
     repo_dir = tmp_path / "poll-repo"
     repo_dir.mkdir()
@@ -117,7 +142,7 @@ def test_local_poll_checks_without_fetch(qtbot, db_factory: SessionFactory, tmp_
         repo_id = repo.id
         session.commit()
 
-    with patch.object(MainWindow, "_poll_local_changes"):
+    with patch.object(MainWindow, "_on_check_updates"):
         window = MainWindow(session_factory=db_factory)
     qtbot.addWidget(window)
 
@@ -149,7 +174,7 @@ def test_local_poll_checks_without_fetch(qtbot, db_factory: SessionFactory, tmp_
 
 
 def test_poll_on_window_activation(qtbot, db_factory: SessionFactory) -> None:  # type: ignore[no-untyped-def]
-    with patch.object(MainWindow, "_poll_local_changes"):
+    with patch.object(MainWindow, "_on_check_updates"):
         window = MainWindow(session_factory=db_factory)
     qtbot.addWidget(window)
 
@@ -173,7 +198,7 @@ def test_path_click_opens_file_manager(qtbot, db_factory: SessionFactory, tmp_pa
         repo_id = repo.id
         session.commit()
 
-    with patch.object(MainWindow, "_poll_local_changes"):
+    with patch.object(MainWindow, "_on_check_updates"):
         window = MainWindow(session_factory=db_factory)
     qtbot.addWidget(window)
     row = window._rows[repo_id]
@@ -194,7 +219,7 @@ def test_origin_click_opens_browser(qtbot, db_factory: SessionFactory, tmp_path:
         repo_id = repo.id
         session.commit()
 
-    with patch.object(MainWindow, "_poll_local_changes"):
+    with patch.object(MainWindow, "_on_check_updates"):
         window = MainWindow(session_factory=db_factory)
     qtbot.addWidget(window)
 
@@ -230,7 +255,7 @@ def test_changes_click_shows_files(  # type: ignore[no-untyped-def]
         repo_id = repo.id
         session.commit()
 
-    with patch.object(MainWindow, "_poll_local_changes"):
+    with patch.object(MainWindow, "_on_check_updates"):
         window = MainWindow(session_factory=db_factory)
     qtbot.addWidget(window)
     window._on_status_ready(
@@ -257,7 +282,7 @@ def test_open_changed_file_uses_desktop_services(  # type: ignore[no-untyped-def
     target = repo_dir / "a.py"
     target.write_text("print('hi')\n", encoding="utf-8")
 
-    with patch.object(MainWindow, "_poll_local_changes"):
+    with patch.object(MainWindow, "_on_check_updates"):
         window = MainWindow(session_factory=db_factory)
     qtbot.addWidget(window)
 
@@ -278,7 +303,7 @@ def test_changes_hidden_when_clean(qtbot, db_factory: SessionFactory, tmp_path: 
         repo_id = repo.id
         session.commit()
 
-    with patch.object(MainWindow, "_poll_local_changes"):
+    with patch.object(MainWindow, "_on_check_updates"):
         window = MainWindow(session_factory=db_factory)
     qtbot.addWidget(window)
     row = window._rows[repo_id]
@@ -300,7 +325,7 @@ def test_reorder_persists_and_reloads(qtbot, db_factory: SessionFactory, tmp_pat
         a_id, b_id = a.id, b.id
         session.commit()
 
-    with patch.object(MainWindow, "_poll_local_changes"):
+    with patch.object(MainWindow, "_on_check_updates"):
         window = MainWindow(session_factory=db_factory)
     qtbot.addWidget(window)
 
@@ -312,7 +337,7 @@ def test_reorder_persists_and_reloads(qtbot, db_factory: SessionFactory, tmp_pat
     with db_factory() as session:
         assert [repo.id for repo in list_repositories(session)] == [b_id, a_id]
 
-    with patch.object(MainWindow, "_poll_local_changes"):
+    with patch.object(MainWindow, "_on_check_updates"):
         reloaded = MainWindow(session_factory=db_factory)
     qtbot.addWidget(reloaded)
     assert reloaded.list_container.ordered_ids() == [b_id, a_id]
