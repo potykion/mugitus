@@ -74,4 +74,4 @@ Lockfile: `uv.lock` — всегда коммитить. Зависимости 
 4. Кнопка Check for Updates — `git fetch` + пересчёт счётчиков для всех репо (также автоматически на старте)
 5. Фоновый poll локальных uncommitted + ahead (для push) каждые 30 с и при фокусе окна (`fetch=False`, без busy UI)
 6. Drag-and-drop реордер репозиториев (поле `sort_order`, ручка ⠿)
-7. Settings → Launch at Windows startup (HKCU `...\Run`, только Windows)
+7. Settings → Launch at Windows startup (HKCU `...\Run`, только Windows; exe копируется в `%APPDATA%/mugitus/mugitus.exe`, чтобы не ломаться от `mugitus (1).exe` на Desktop)

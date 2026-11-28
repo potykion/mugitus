@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import sys
 from pathlib import Path
 
@@ -477,6 +478,8 @@ def create_app(
     db_path: Path | None = None,
 ) -> tuple[QApplication, MainWindow]:
     _set_windows_app_id()
+    with contextlib.suppress(OSError):
+        autostart.sync_if_enabled()
     existing = QApplication.instance()
     app = existing if isinstance(existing, QApplication) else QApplication(argv or sys.argv)
     apply_theme(app)
