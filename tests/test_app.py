@@ -128,6 +128,9 @@ def test_startup_checks_all_repos_with_fetch(  # type: ignore[no-untyped-def]
 
     assert window._pending_checks == 2
     assert window._check_spinner.busy is True
+    # Spinner must not lock width() from before show (often default 640).
+    assert window.check_button.minimumWidth() == 0
+    assert window.check_button.sizeHint().width() < 300
     assert {(call.args[0], call.kwargs.get("fetch")) for call in start_check.call_args_list} == {
         (a_id, True),
         (b_id, True),

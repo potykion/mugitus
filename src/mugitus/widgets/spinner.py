@@ -117,8 +117,12 @@ class ButtonBusySpinner(QObject):
         self._busy = True
         self._saved_text = self._button.text()
         self._saved_min_width = self._button.minimumWidth()
-        self._button.setMinimumWidth(max(self._button.width(), self._saved_min_width, 28))
         if not keep_text:
+            # Lock width so clearing the label does not collapse the button.
+            # Prefer sizeHint: before show(), width() is often the default 640.
+            self._button.setMinimumWidth(
+                max(self._button.sizeHint().width(), self._saved_min_width, 28)
+            )
             self._button.setText("")
         self._button.setIconSize(QSize(self._icon_size, self._icon_size))
         self._tick()
