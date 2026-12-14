@@ -67,9 +67,11 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v5
+      # No uv cache: downloading deps from PyPI (~2-5 s) is faster than
+      # restoring/saving the ~100+ MB cache tarball on the Windows runner.
       - uses: astral-sh/setup-uv@v10.4.0
         with:
-          enable-cache: true
+          enable-cache: false
       - name: Sync
         run: uv sync --frozen --all-groups
       - name: Build exe
@@ -80,6 +82,9 @@ jobs:
           name: mugitus-windows
           path: dist/mugitus.exe
           if-no-files-found: error
+          # The exe is already compressed by PyInstaller; recompressing it
+          # only burns runner CPU.
+          compression-level: 0
 
   release:
     name: release

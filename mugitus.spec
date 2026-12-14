@@ -3,7 +3,12 @@
 
 from PyInstaller.utils.hooks import collect_all
 
-alembic_datas, alembic_binaries, alembic_hiddenimports = collect_all("alembic")
+# alembic.testing is only used by Alembic's own test suite; collecting it drags
+# pytest into the bundle and slows down the Analysis step.
+alembic_datas, alembic_binaries, alembic_hiddenimports = collect_all(
+    "alembic",
+    filter_submodules=lambda name: not name.startswith("alembic.testing"),
+)
 
 # env.py / versions are shipped as datas and loaded at runtime by Alembic,
 # so PyInstaller cannot discover their imports — list them explicitly.
@@ -25,7 +30,7 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=[],
+    excludes=["setuptools", "pkg_resources"],
     noarchive=False,
 )
 
@@ -42,7 +47,7 @@ exe = EXE(
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
-    upx=True,
+    upx=False,
     upx_exclude=[],
     runtime_tmpdir=None,
     console=False,
