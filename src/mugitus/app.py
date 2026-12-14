@@ -164,6 +164,16 @@ class MainWindow(QMainWindow):
         if event.type() == QEvent.Type.ActivationChange and self.isActiveWindow():
             self._poll_local_changes()
 
+    def raise_window(self) -> None:
+        """Restore and activate the window (single-instance second launch)."""
+        state = self.windowState()
+        state &= ~Qt.WindowState.WindowMinimized
+        self.setWindowState(state)
+        self.showNormal()
+        self.show()
+        self.raise_()
+        self.activateWindow()
+
     def _reload_rows(self) -> None:
         self.list_container.clear_rows()
         self._rows.clear()
@@ -495,7 +505,33 @@ def create_app(
     return app, window
 
 
-def run(argv: list[str] | None = None) -> int:
-    app, window = create_app(argv)
+def run(argv: list[str] | None = None, db_path: Path | None = None) -> int:
+    from mugitus.single_instance import SingleInstanceGuard
+
+    app = QApplication.instance()
+    if not isinstance(app, QApplication):
+        app = QApplication(argv or sys.argv)
+    _set_windows_app_id()
+    with contextlib.suppress(OSError):
+        autostart.sync_if_enabled()
+    apply_theme(app)
+    icon = _app_icon()
+    if not icon.isNull():
+        app.setWindowIcon(icon)
+
+    guard = SingleInstanceGuard(app)
+    if guard.is_running_elsewhere():
+        # Another instance owns the window; it has been asked to raise it.
+        return 0
+
+    factory = init_db(db_path=db_path)
+    window = MainWindow(session_factory=factory)
+    if not icon.isNull():
+        window.setWindowIcon(icon)
+
+    if not guard.listen(window.raise_window):
+        guard.close()
+        return 0
+
     window.show()
     return app.exec()
