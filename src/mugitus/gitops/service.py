@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import codecs
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -164,7 +165,8 @@ def _porcelain_path(line: str) -> str:
     if " -> " in entry:
         entry = entry.rsplit(" -> ", 1)[-1]
     if len(entry) >= 2 and entry[0] == '"' and entry[-1] == '"':
-        return entry[1:-1].replace('\\"', '"').replace("\\\\", "\\")
+        unescaped = codecs.decode(entry[1:-1], "unicode_escape")
+        return unescaped.encode("latin-1").decode("utf-8")
     return entry
 
 
