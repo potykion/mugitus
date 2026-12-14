@@ -65,6 +65,10 @@ jobs:
     name: build-exe
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: windows-latest
+    env:
+      # Keep uv's cache on the workspace volume so installs can hardlink
+      # instead of falling back to slow full copies across volumes.
+      UV_CACHE_DIR: ${{ github.workspace }}/.uv-cache
     steps:
       - uses: actions/checkout@v5
       # No uv cache: downloading deps from PyPI (~2-5 s) is faster than
