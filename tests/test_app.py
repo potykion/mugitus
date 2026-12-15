@@ -209,7 +209,9 @@ def test_poll_on_window_activation(qtbot, db_factory: SessionFactory) -> None:  
         poll.assert_not_called()
 
 
-def test_path_click_opens_file_manager(qtbot, db_factory: SessionFactory, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+def test_folder_button_opens_file_manager(  # type: ignore[no-untyped-def]
+    qtbot, db_factory: SessionFactory, tmp_path: Path
+) -> None:
     repo_dir = tmp_path / "open-repo"
     repo_dir.mkdir()
     with db_factory() as session:
@@ -223,14 +225,14 @@ def test_path_click_opens_file_manager(qtbot, db_factory: SessionFactory, tmp_pa
     row = window._rows[repo_id]
 
     with patch("mugitus.widgets.repo_row.QDesktopServices.openUrl") as open_url:
-        qtbot.mouseClick(row.path_label, Qt.MouseButton.LeftButton)
+        qtbot.mouseClick(row.folder_button, Qt.MouseButton.LeftButton)
 
     open_url.assert_called_once()
     opened = open_url.call_args.args[0]
     assert Path(opened.toLocalFile()) == repo_dir
 
 
-def test_origin_click_opens_browser(qtbot, db_factory: SessionFactory, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+def test_github_button_opens_browser(qtbot, db_factory: SessionFactory, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
     repo_dir = tmp_path / "origin-repo"
     repo_dir.mkdir()
     with db_factory() as session:
@@ -255,13 +257,51 @@ def test_origin_click_opens_browser(qtbot, db_factory: SessionFactory, tmp_path:
     )
     row = window._rows[repo_id]
     assert row.origin_url == "git@github.com:acme/demo.git"
-    assert not row.origin_label.isHidden()
+    assert row.origin_host == "github"
+    assert not row.github_button.isHidden()
+    assert row.bitbucket_button.isHidden()
+    assert row.web_button.isHidden()
 
     with patch("mugitus.widgets.repo_row.QDesktopServices.openUrl") as open_url:
-        qtbot.mouseClick(row.origin_label, Qt.MouseButton.LeftButton)
+        qtbot.mouseClick(row.github_button, Qt.MouseButton.LeftButton)
 
     open_url.assert_called_once()
     assert open_url.call_args.args[0].toString() == "https://github.com/acme/demo"
+
+
+def test_bitbucket_button_opens_browser(qtbot, db_factory: SessionFactory, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+    repo_dir = tmp_path / "bitbucket-repo"
+    repo_dir.mkdir()
+    with db_factory() as session:
+        repo = add_repository(session, repo_dir)
+        repo_id = repo.id
+        session.commit()
+
+    with patch.object(MainWindow, "_on_check_updates"):
+        window = MainWindow(session_factory=db_factory)
+    qtbot.addWidget(window)
+
+    window._on_status_ready(
+        repo_id,
+        RepoStatus(
+            ahead=0,
+            behind=0,
+            changed=0,
+            branch="main",
+            upstream="origin/main",
+            origin="git@bitbucket.org:acme/demo.git",
+        ),
+    )
+    row = window._rows[repo_id]
+    assert row.origin_host == "bitbucket"
+    assert row.github_button.isHidden()
+    assert not row.bitbucket_button.isHidden()
+
+    with patch("mugitus.widgets.repo_row.QDesktopServices.openUrl") as open_url:
+        qtbot.mouseClick(row.bitbucket_button, Qt.MouseButton.LeftButton)
+
+    open_url.assert_called_once()
+    assert open_url.call_args.args[0].toString() == "https://bitbucket.org/acme/demo"
 
 
 def test_changes_click_shows_files(  # type: ignore[no-untyped-def]

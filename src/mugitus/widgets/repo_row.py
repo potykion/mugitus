@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-from html import escape
 from typing import Literal
 
-from PySide6.QtCore import QEvent, QMimeData, QObject, QPoint, Qt, QUrl, Signal
+from PySide6.QtCore import QEvent, QMimeData, QObject, QPoint, QSize, Qt, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QDrag, QMouseEvent
 from PySide6.QtWidgets import (
     QApplication,
@@ -15,16 +14,18 @@ from PySide6.QtWidgets import (
     QMenu,
     QPushButton,
     QSizePolicy,
+    QStyle,
     QVBoxLayout,
 )
 
-from mugitus.gitops.service import browse_url_for_remote
+from mugitus.gitops.service import RemoteHost, browse_url_for_remote, remote_host_kind
 from mugitus.theme import set_has_commits, set_widget_role
 from mugitus.widgets.spinner import ButtonBusySpinner
 
 BusyAction = Literal["pull", "push", "check"]
 REPO_ID_MIME = "application/x-mugitus-repo-id"
-_LINK_STYLE = "font-size:12px; color:#64748b;"
+_LINK_BUTTON_HEIGHT = 22
+_LINK_ICON_SIZE = QSize(14, 14)
 
 
 class RepoRowWidget(QFrame):
@@ -50,6 +51,8 @@ class RepoRowWidget(QFrame):
         self.repo_id = repo_id
         self._repo_path = path
         self._origin_url: str | None = None
+        self._origin_browse: str | None = None
+        self._origin_host: RemoteHost | None = None
         self._ahead = 0
         self._behind = 0
         self._changed = 0
@@ -77,36 +80,57 @@ class RepoRowWidget(QFrame):
         self.drag_handle.installEventFilter(self)
 
         info = QVBoxLayout()
-        info.setSpacing(1)
+        info.setSpacing(2)
         info.setContentsMargins(0, 0, 0, 0)
 
         self.name_label = QLabel(name)
         self.name_label.setObjectName(f"repoName_{repo_id}")
         set_widget_role(self.name_label, "repoName")
 
-        self.path_label = QLabel()
-        self.path_label.setObjectName(f"repoPath_{repo_id}")
-        self.path_label.setTextFormat(Qt.TextFormat.RichText)
-        self.path_label.setWordWrap(False)
-        self.path_label.setToolTip(f"{path}\nClick to open in file manager")
-        self.path_label.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.path_label.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
-        set_widget_role(self.path_label, "repoPath")
-        self._set_path_underline(False)
-        self.path_label.installEventFilter(self)
+        links = QHBoxLayout()
+        links.setSpacing(4)
+        links.setContentsMargins(0, 0, 0, 0)
 
-        self.origin_label = QLabel()
-        self.origin_label.setObjectName(f"repoOrigin_{repo_id}")
-        self.origin_label.setTextFormat(Qt.TextFormat.RichText)
-        self.origin_label.setWordWrap(False)
-        self.origin_label.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.origin_label.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
-        set_widget_role(self.origin_label, "repoOrigin")
-        self.origin_label.installEventFilter(self)
+        self.folder_button = QPushButton()
+        self.folder_button.setObjectName(f"folderButton_{repo_id}")
+        self.folder_button.setToolTip(f"Open in file manager\n{path}")
+        self.folder_button.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_DirIcon))
+        self.folder_button.setIconSize(_LINK_ICON_SIZE)
+        set_widget_role(self.folder_button, "linkAction")
+
+        self.github_button = QPushButton("GH")
+        self.github_button.setObjectName(f"githubButton_{repo_id}")
+        set_widget_role(self.github_button, "linkAction")
+        self.github_button.setVisible(False)
+
+        self.bitbucket_button = QPushButton("BB")
+        self.bitbucket_button.setObjectName(f"bitbucketButton_{repo_id}")
+        set_widget_role(self.bitbucket_button, "linkAction")
+        self.bitbucket_button.setVisible(False)
+
+        self.web_button = QPushButton("↗")
+        self.web_button.setObjectName(f"webButton_{repo_id}")
+        set_widget_role(self.web_button, "linkAction")
+        self.web_button.setVisible(False)
+
+        for button in (
+            self.folder_button,
+            self.github_button,
+            self.bitbucket_button,
+            self.web_button,
+        ):
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            button.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+            button.setFixedHeight(_LINK_BUTTON_HEIGHT)
+
+        links.addWidget(self.folder_button)
+        links.addWidget(self.github_button)
+        links.addWidget(self.bitbucket_button)
+        links.addWidget(self.web_button)
+        links.addStretch(1)
 
         info.addWidget(self.name_label)
-        info.addWidget(self.path_label)
-        info.addWidget(self.origin_label)
+        info.addLayout(links)
 
         buttons = QHBoxLayout()
         buttons.setSpacing(4)
@@ -176,6 +200,10 @@ class RepoRowWidget(QFrame):
         self.set_origin(origin)
         self.clear_error()
 
+        self.folder_button.clicked.connect(self._open_in_file_manager)
+        self.github_button.clicked.connect(self._open_in_browser)
+        self.bitbucket_button.clicked.connect(self._open_in_browser)
+        self.web_button.clicked.connect(self._open_in_browser)
         self.changes_button.clicked.connect(self._on_changes_button_clicked)
         self.pull_button.clicked.connect(lambda: self.pull_clicked.emit(self.repo_id))
         self.push_button.clicked.connect(lambda: self.push_clicked.emit(self.repo_id))
@@ -191,6 +219,10 @@ class RepoRowWidget(QFrame):
         return self._origin_url
 
     @property
+    def origin_host(self) -> RemoteHost | None:
+        return self._origin_host
+
+    @property
     def ahead_count(self) -> int:
         return self._ahead
 
@@ -201,59 +233,35 @@ class RepoRowWidget(QFrame):
     def set_origin(self, origin: str | None) -> None:
         self._origin_url = origin.strip() if origin else None
         if self._origin_url is None:
-            self.origin_label.clear()
-            self.origin_label.setVisible(False)
-            self.origin_label.setToolTip("")
-            return
+            self._origin_browse = None
+            self._origin_host = None
+        else:
+            self._origin_browse = browse_url_for_remote(self._origin_url)
+            self._origin_host = remote_host_kind(self._origin_url)
 
-        self.origin_label.setVisible(True)
-        self.origin_label.setToolTip(f"{self._origin_url}\nClick to open in browser")
-        self._set_origin_underline(False)
+        browse = self._origin_browse
+        host = self._origin_host
+        self.github_button.setVisible(browse is not None and host == "github")
+        self.bitbucket_button.setVisible(browse is not None and host == "bitbucket")
+        self.web_button.setVisible(browse is not None and host == "other")
 
-    def _set_path_underline(self, underlined: bool) -> None:
-        decoration = "text-decoration:underline;" if underlined else "text-decoration:none;"
-        self.path_label.setText(
-            f'<span style="{_LINK_STYLE}{decoration}">{escape(self._repo_path)}</span>'
-        )
+        if browse is None:
+            tooltip = self._origin_url or ""
+        else:
+            tooltip = f"{browse}\nClick to open in browser"
+        for button in (self.github_button, self.bitbucket_button, self.web_button):
+            button.setToolTip(tooltip)
 
-    def _set_origin_underline(self, underlined: bool) -> None:
-        if self._origin_url is None:
-            return
-        decoration = "text-decoration:underline;" if underlined else "text-decoration:none;"
-        self.origin_label.setText(
-            f'<span style="{_LINK_STYLE}{decoration}">{escape(self._origin_url)}</span>'
-        )
+    def _open_in_file_manager(self) -> None:
+        QDesktopServices.openUrl(QUrl.fromLocalFile(self._repo_path))
+
+    def _open_in_browser(self) -> None:
+        if self._origin_browse is not None:
+            QDesktopServices.openUrl(QUrl(self._origin_browse))
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802
         if watched is self.drag_handle:
             return self._handle_drag_events(event)
-        if watched is self.path_label:
-            if event.type() == QEvent.Type.Enter:
-                self._set_path_underline(True)
-            elif event.type() == QEvent.Type.Leave:
-                self._set_path_underline(False)
-            elif event.type() == QEvent.Type.MouseButtonRelease:
-                mouse_event = event if isinstance(event, QMouseEvent) else None
-                if mouse_event is not None and mouse_event.button() == Qt.MouseButton.LeftButton:
-                    QDesktopServices.openUrl(QUrl.fromLocalFile(self._repo_path))
-                    return True
-        elif watched is self.origin_label:
-            if event.type() == QEvent.Type.Enter:
-                self._set_origin_underline(True)
-            elif event.type() == QEvent.Type.Leave:
-                self._set_origin_underline(False)
-            elif event.type() == QEvent.Type.MouseButtonRelease:
-                mouse_event = event if isinstance(event, QMouseEvent) else None
-                if (
-                    mouse_event is not None
-                    and mouse_event.button() == Qt.MouseButton.LeftButton
-                    and self._origin_url is not None
-                ):
-                    browse = browse_url_for_remote(self._origin_url)
-                    if browse is not None:
-                        QDesktopServices.openUrl(QUrl(browse))
-                    return True
-
         return super().eventFilter(watched, event)
 
     def _handle_drag_events(self, event: QEvent) -> bool:

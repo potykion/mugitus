@@ -78,3 +78,4 @@ Lockfile: `uv.lock` — всегда коммитить. Зависимости 
 6. Drag-and-drop реордер репозиториев (поле `sort_order`, ручка ⠿)
 7. Settings → Launch at Windows startup (HKCU `...\Run`, только Windows; exe копируется в `%APPDATA%/mugitus/mugitus.exe`, чтобы не ломаться от `mugitus (1).exe` на Desktop)
 8. Кнопка Update All — `pull --ff-only` для всех репо с `behind > 0` (пропускает busy и up-to-date; ждёт завершения remote check)
+9. В строке репо вместо текста пути/remote — кнопки-ссылки: папка (открыть в проводнике, полный путь в тултипе), `GH` (GitHub), `BB` (Bitbucket) и `↗` (любой другой хост); тип хоста считает `remote_host_kind()` в `gitops/service.py`

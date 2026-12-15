@@ -7,6 +7,8 @@ import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
+from urllib.parse import urlsplit
 
 # GUI apps on Windows flash a console for every console-subsystem child (git.exe)
 # unless CREATE_NO_WINDOW is set. getattr: attribute is Windows-only (mypy on Linux).
@@ -73,6 +75,25 @@ def browse_url_for_remote(url: str) -> str | None:
         return value.removesuffix(".git")
 
     return None
+
+
+RemoteHost = Literal["github", "bitbucket", "other"]
+
+_GITHUB_HOSTS = frozenset({"github.com", "www.github.com"})
+_BITBUCKET_HOSTS = frozenset({"bitbucket.org", "www.bitbucket.org"})
+
+
+def remote_host_kind(url: str) -> RemoteHost | None:
+    """Classify the hosting provider of a git remote URL."""
+    browse = browse_url_for_remote(url)
+    if browse is None:
+        return None
+    host = (urlsplit(browse).hostname or "").lower()
+    if host in _GITHUB_HOSTS:
+        return "github"
+    if host in _BITBUCKET_HOSTS:
+        return "bitbucket"
+    return "other"
 
 
 def fetch_status(path: Path, *, fetch: bool = True) -> RepoStatus:

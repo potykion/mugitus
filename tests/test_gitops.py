@@ -12,6 +12,7 @@ from mugitus.gitops.service import (
     list_changed_files,
     pull,
     push,
+    remote_host_kind,
     remote_origin_url,
 )
 
@@ -90,6 +91,16 @@ def test_browse_url_for_remote() -> None:
         browse_url_for_remote("https://github.com/acme/demo.git") == "https://github.com/acme/demo"
     )
     assert browse_url_for_remote("") is None
+
+
+def test_remote_host_kind() -> None:
+    assert remote_host_kind("git@github.com:acme/demo.git") == "github"
+    assert remote_host_kind("https://www.github.com/acme/demo") == "github"
+    assert remote_host_kind("git@bitbucket.org:acme/demo.git") == "bitbucket"
+    assert remote_host_kind("ssh://git@bitbucket.org/acme/demo.git") == "bitbucket"
+    assert remote_host_kind("https://gitlab.com/acme/demo.git") == "other"
+    assert remote_host_kind("/local/path") is None
+    assert remote_host_kind("") is None
 
 
 def test_push_failure_message() -> None:
