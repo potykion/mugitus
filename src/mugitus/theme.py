@@ -214,6 +214,29 @@ QPushButton#checkUpdatesButton:pressed {
     background: #e2e8f0;
 }
 
+QPushButton#updateAllButton {
+    background: #2563eb;
+    color: #ffffff;
+    border: 1px solid #2563eb;
+    padding: 6px 12px;
+}
+
+QPushButton#updateAllButton:hover {
+    background: #1d4ed8;
+    border-color: #1d4ed8;
+}
+
+QPushButton#updateAllButton:pressed {
+    background: #1e40af;
+    border-color: #1e40af;
+}
+
+QPushButton#updateAllButton:disabled {
+    background: #e2e8f0;
+    color: #94a3b8;
+    border-color: #e2e8f0;
+}
+
 QPushButton[role="changesAction"] {
     background: #fff7ed;
     color: #b45309;

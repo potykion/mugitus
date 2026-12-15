@@ -50,6 +50,8 @@ class RepoRowWidget(QFrame):
         self.repo_id = repo_id
         self._repo_path = path
         self._origin_url: str | None = None
+        self._ahead = 0
+        self._behind = 0
         self._changed = 0
         self._busy_action: BusyAction | None = None
         self._drag_start: QPoint | None = None
@@ -188,6 +190,14 @@ class RepoRowWidget(QFrame):
     def origin_url(self) -> str | None:
         return self._origin_url
 
+    @property
+    def ahead_count(self) -> int:
+        return self._ahead
+
+    @property
+    def behind_count(self) -> int:
+        return self._behind
+
     def set_origin(self, origin: str | None) -> None:
         self._origin_url = origin.strip() if origin else None
         if self._origin_url is None:
@@ -280,6 +290,8 @@ class RepoRowWidget(QFrame):
         drag.exec(Qt.DropAction.MoveAction, Qt.DropAction.MoveAction)
 
     def set_counts(self, *, ahead: int, behind: int, changed: int) -> None:
+        self._ahead = ahead
+        self._behind = behind
         self._changed = changed
         self._spinners["pull"].set_idle_text(f"Pull ↓ {behind}")
         self._spinners["push"].set_idle_text(f"Push ↑ {ahead}")

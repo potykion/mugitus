@@ -76,3 +76,4 @@ Lockfile: `uv.lock` — всегда коммитить. Зависимости 
 5. Фоновый poll локальных uncommitted + ahead (для push) каждые 30 с и при фокусе окна (`fetch=False`, без busy UI)
 6. Drag-and-drop реордер репозиториев (поле `sort_order`, ручка ⠿)
 7. Settings → Launch at Windows startup (HKCU `...\Run`, только Windows; exe копируется в `%APPDATA%/mugitus/mugitus.exe`, чтобы не ломаться от `mugitus (1).exe` на Desktop)
+8. Кнопка Update All — `pull --ff-only` для всех репо с `behind > 0` (пропускает busy и up-to-date; ждёт завершения remote check)

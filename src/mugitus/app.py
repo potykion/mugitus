@@ -6,8 +6,16 @@ import contextlib
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QSize, Qt, QThreadPool, QTimer, QUrl
-from PySide6.QtGui import QAction, QDesktopServices, QIcon, QShowEvent
+from PySide6.QtCore import QEvent, QRectF, QSize, Qt, QThreadPool, QTimer, QUrl
+from PySide6.QtGui import (
+    QAction,
+    QColor,
+    QDesktopServices,
+    QIcon,
+    QPainter,
+    QPixmap,
+    QShowEvent,
+)
 from PySide6.QtWidgets import (
     QApplication,
     QDialog,
@@ -40,7 +48,7 @@ from mugitus.gitops.service import GitError, GitResult, RepoStatus, is_git_repo,
 from mugitus.theme import apply_theme
 from mugitus.widgets.repo_list import RepoListContainer
 from mugitus.widgets.repo_row import BusyAction, RepoRowWidget
-from mugitus.widgets.spinner import ButtonBusySpinner
+from mugitus.widgets.spinner import ButtonBusySpinner, paint_progress_ring
 from mugitus.workers import (
     ActionWorker,
     StatusWorker,
@@ -62,6 +70,12 @@ class MainWindow(QMainWindow):
         self._signals = WorkerSignals()
         self._rows: dict[int, RepoRowWidget] = {}
         self._pending_checks = 0
+        self._pending_updates = 0
+        self._update_all_ids: set[int] = set()
+        self._update_all_total = 0
+        self._update_all_succeeded = 0
+        self._update_all_failed = 0
+        self._update_all_up_to_date = 0
 
         self._signals.status_ready.connect(self._on_status_ready)
         self._signals.action_finished.connect(self._on_action_finished)
@@ -96,13 +110,13 @@ class MainWindow(QMainWindow):
         self.check_button.setObjectName("checkUpdatesButton")
         self.check_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self._check_spinner = ButtonBusySpinner(self.check_button, color="#334155")
-        self.update_button = QPushButton("Update App")
-        self.update_button.setObjectName("updateAppButton")
-        self.update_button.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.update_button.setEnabled(False)
-        self._update_spinner = ButtonBusySpinner(self.update_button, color="#334155")
+        self.update_all_button = QPushButton("Update All")
+        self.update_all_button.setObjectName("updateAllButton")
+        self.update_all_button.setToolTip("Pull incoming changes for all repositories")
+        self.update_all_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._update_all_spinner = ButtonBusySpinner(self.update_all_button, color="#ffffff")
         toolbar.addWidget(self.check_button)
-        toolbar.addWidget(self.update_button)
+        toolbar.addWidget(self.update_all_button)
         toolbar.addWidget(self.add_button)
 
         header.addLayout(brand, stretch=1)
@@ -132,7 +146,7 @@ class MainWindow(QMainWindow):
 
         self.add_button.clicked.connect(self._on_add_repository)
         self.check_button.clicked.connect(self._on_check_updates)
-        self.update_button.clicked.connect(self._on_update_app)
+        self.update_all_button.clicked.connect(self._on_update_all)
 
         self._setup_menu()
 
@@ -164,6 +178,17 @@ class MainWindow(QMainWindow):
         self.check_app_updates_action.setObjectName("checkAppUpdatesAction")
         self.check_app_updates_action.triggered.connect(self._on_check_app_updates)
         settings_menu.addAction(self.check_app_updates_action)
+
+        self.update_app_action = QAction("Update App", self)
+        self.update_app_action.setObjectName("updateAppAction")
+        self.update_app_action.setEnabled(False)
+        self.update_app_action.triggered.connect(self._on_update_app)
+        self.menuBar().addAction(self.update_app_action)
+
+        self._update_spinner_angle = 0.0
+        self._update_spinner_timer = QTimer(self)
+        self._update_spinner_timer.setInterval(16)
+        self._update_spinner_timer.timeout.connect(self._tick_update_spinner)
 
     def _on_launch_at_startup_toggled(self, checked: bool) -> None:
         try:
@@ -242,7 +267,9 @@ class MainWindow(QMainWindow):
         empty = len(self._rows) == 0
         self.empty_label.setVisible(empty)
         self.repo_scroll.setVisible(not empty)
-        self.check_button.setEnabled(not empty)
+        updating = self._pending_updates > 0
+        self.check_button.setEnabled(not empty and not updating)
+        self.update_all_button.setEnabled(not empty)
 
     def _on_order_changed(self, ordered_ids: object) -> None:
         assert isinstance(ordered_ids, list)
@@ -297,7 +324,7 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage("Repository removed", 3000)
 
     def _on_check_updates(self) -> None:
-        if not self._rows or self._pending_checks > 0:
+        if not self._rows or self._pending_checks > 0 or self._pending_updates > 0:
             return
         self.statusBar().showMessage("Checking remotes…")
         self._check_spinner.start(keep_text=True)
@@ -306,6 +333,57 @@ class MainWindow(QMainWindow):
             row.set_busy(True, action="check")
             row.clear_error()
             self._start_status_check(repo_id, Path(row.repo_path), fetch=True)
+
+    def _on_update_all(self) -> None:
+        """Pull incoming changes for every repository that is behind its upstream."""
+        if not self._rows or self._pending_updates > 0:
+            return
+        if self._pending_checks > 0:
+            self.statusBar().showMessage("Wait for the remote check to finish", 4000)
+            return
+
+        targets = [
+            repo_id
+            for repo_id, row in self._rows.items()
+            if not row.is_busy and row.behind_count > 0
+        ]
+        self._update_all_up_to_date = sum(
+            1 for row in self._rows.values() if not row.is_busy and row.behind_count == 0
+        )
+        if not targets:
+            self.statusBar().showMessage("All repositories are up to date", 4000)
+            return
+
+        self._update_all_ids = set(targets)
+        self._update_all_total = len(targets)
+        self._update_all_succeeded = 0
+        self._update_all_failed = 0
+        self._pending_updates = len(targets)
+        self.check_button.setEnabled(False)
+        self._update_all_spinner.start(keep_text=True)
+        for repo_id in targets:
+            self._start_action(repo_id, "pull")
+        self.statusBar().showMessage(f"Updating {len(targets)} repositories…")
+
+    def _finish_update_all(self) -> None:
+        self._update_all_spinner.stop()
+        has_rows = bool(self._rows)
+        self.check_button.setEnabled(has_rows)
+        self.update_all_button.setEnabled(has_rows)
+        if self._update_all_failed:
+            summary = (
+                f"Update finished: {self._update_all_succeeded} updated, "
+                f"{self._update_all_failed} failed"
+            )
+        else:
+            summary = f"Update finished: {self._update_all_succeeded} updated"
+        if self._update_all_up_to_date:
+            summary += f", {self._update_all_up_to_date} already up to date"
+        self.statusBar().showMessage(summary, 6000)
+
+    def _on_update_all_progress(self) -> None:
+        completed = self._update_all_succeeded + self._update_all_failed
+        self.statusBar().showMessage(f"Updating repositories… {completed}/{self._update_all_total}")
 
     def _on_check_app_updates(self) -> None:
         """Trigger app update check from menu."""
@@ -316,24 +394,47 @@ class MainWindow(QMainWindow):
         self._start_update_check()
 
     def _start_update_check(self) -> None:
-        self.update_button.setEnabled(False)
+        self.update_app_action.setEnabled(False)
         self.check_app_updates_action.setEnabled(False)
-        self._update_spinner.start(keep_text=True)
+        self._start_update_spinner()
         self.statusBar().showMessage("Checking for app updates…")
         worker = UpdateCheckWorker(self._signals)
         self._pool.start(worker)
 
+    def _start_update_spinner(self) -> None:
+        self._update_spinner_angle = 0.0
+        self._tick_update_spinner()
+        self._update_spinner_timer.start()
+
+    def _stop_update_spinner(self) -> None:
+        self._update_spinner_timer.stop()
+        self.update_app_action.setIcon(QIcon())
+        self._update_spinner_angle = 0.0
+
+    def _tick_update_spinner(self) -> None:
+        self._update_spinner_angle = (self._update_spinner_angle + 8.0) % 360.0
+        pixmap = QPixmap(14, 14)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        paint_progress_ring(
+            QPainter(pixmap),
+            QRectF(0, 0, 14, 14),
+            angle=self._update_spinner_angle,
+            color=QColor("#334155"),
+            pen_width=2.0,
+        )
+        self.update_app_action.setIcon(QIcon(pixmap))
+
     def _on_update_check_finished(self, available: bool, message: str) -> None:
-        self._update_spinner.stop()
+        self._stop_update_spinner()
         self.check_app_updates_action.setEnabled(True)
         if available:
             self.statusBar().showMessage(f"Update available: {message}", 6000)
-            self.update_button.setEnabled(True)
-            self.update_button.setText(f"Update to {message}")
+            self.update_app_action.setEnabled(True)
+            self.update_app_action.setText(f"Update to {message}")
         else:
             self.statusBar().showMessage(message, 4000)
-            self.update_button.setEnabled(False)
-            self.update_button.setText("Update App")
+            self.update_app_action.setEnabled(False)
+            self.update_app_action.setText("Update App")
 
     def _on_update_progress(self, downloaded: int, total: int, message: str) -> None:
         if total > 0:
@@ -343,10 +444,10 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(message)
 
     def _on_update_finished(self, success: bool, message: str) -> None:
-        self._update_spinner.stop()
+        self._stop_update_spinner()
         self.check_app_updates_action.setEnabled(True)
-        self.update_button.setEnabled(True)
-        self.update_button.setText("Update App")
+        self.update_app_action.setEnabled(True)
+        self.update_app_action.setText("Update App")
         if success:
             self.statusBar().showMessage(message, 3000)
             # The app will exit via install_update()
@@ -489,14 +590,31 @@ class MainWindow(QMainWindow):
 
     def _on_action_finished(self, repo_id: int, result: object) -> None:
         assert isinstance(result, GitResult)
+        in_update_all = repo_id in self._update_all_ids
+        if in_update_all:
+            self._update_all_ids.discard(repo_id)
+            self._pending_updates -= 1
+            if result.ok:
+                self._update_all_succeeded += 1
+            else:
+                self._update_all_failed += 1
+
         row = self._rows.get(repo_id)
         if row is None:
+            if in_update_all and self._pending_updates == 0:
+                self._finish_update_all()
             return
 
         if not result.ok:
             row.set_error(result.message)
             row.set_busy(False)
-            self.statusBar().showMessage(result.message, 6000)
+            if in_update_all:
+                if self._pending_updates == 0:
+                    self._finish_update_all()
+                else:
+                    self._on_update_all_progress()
+            else:
+                self.statusBar().showMessage(result.message, 6000)
             return
 
         status = result.status
@@ -516,7 +634,13 @@ class MainWindow(QMainWindow):
             else:
                 row.clear_error()
         row.set_busy(False)
-        self.statusBar().showMessage(result.message, 5000)
+        if in_update_all:
+            if self._pending_updates == 0:
+                self._finish_update_all()
+            else:
+                self._on_update_all_progress()
+        else:
+            self.statusBar().showMessage(result.message, 5000)
 
 
 APP_USER_MODEL_ID = "com.mugitus.app"

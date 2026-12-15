@@ -4,6 +4,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from PySide6.QtCore import QEvent, Qt
+from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QLabel, QListWidgetItem, QPushButton
 
 from mugitus import __version__
@@ -11,7 +12,7 @@ from mugitus.app import MainWindow, create_app
 from mugitus.db.session import SessionFactory
 from mugitus.db.store import add_repository, list_repositories
 from mugitus.dwm import hex_to_colorref
-from mugitus.gitops.service import RepoStatus
+from mugitus.gitops.service import GitResult, RepoStatus
 
 
 def test_version() -> None:
@@ -34,6 +35,8 @@ def test_main_window_empty_state(qtbot, db_factory: SessionFactory) -> None:  # 
     assert window.windowTitle() == "Mugitus"
     assert window.findChild(QPushButton, "addRepoButton") is not None
     assert window.findChild(QPushButton, "checkUpdatesButton") is not None
+    assert window.findChild(QPushButton, "updateAllButton") is not None
+    assert window.update_all_button.isEnabled() is False
     assert window._local_poll_timer.isActive()
     assert window._local_poll_timer.interval() == 30_000
 
@@ -346,3 +349,202 @@ def test_reorder_persists_and_reloads(qtbot, db_factory: SessionFactory, tmp_pat
     assert reloaded.list_container.ordered_ids() == [b_id, a_id]
     assert reloaded._rows[b_id].acceptDrops() is True
     assert reloaded._rows[b_id].drag_handle.toolTip() == "Drag to reorder"
+
+
+def test_update_all_pulls_only_behind_repos(  # type: ignore[no-untyped-def]
+    qtbot, db_factory: SessionFactory, tmp_path: Path
+) -> None:
+    behind_dir = tmp_path / "behind-repo"
+    clean_dir = tmp_path / "clean-repo"
+    behind_dir.mkdir()
+    clean_dir.mkdir()
+    with db_factory() as session:
+        behind = add_repository(session, behind_dir)
+        clean = add_repository(session, clean_dir)
+        behind_id, clean_id = behind.id, clean.id
+        session.commit()
+
+    with patch.object(MainWindow, "_on_check_updates"):
+        window = MainWindow(session_factory=db_factory)
+    qtbot.addWidget(window)
+
+    window._on_status_ready(
+        behind_id,
+        RepoStatus(ahead=0, behind=2, changed=0, branch="main", upstream="origin/main"),
+    )
+    window._on_status_ready(
+        clean_id,
+        RepoStatus(ahead=1, behind=0, changed=0, branch="main", upstream="origin/main"),
+    )
+    assert window._rows[behind_id].behind_count == 2
+    assert window._rows[clean_id].behind_count == 0
+    assert window.update_all_button.isEnabled() is True
+
+    with patch.object(window, "_start_action") as start_action:
+        window._on_update_all()
+
+    start_action.assert_called_once_with(behind_id, "pull")
+    assert window._pending_updates == 1
+    assert window._update_all_ids == {behind_id}
+    assert window._update_all_total == 1
+    assert window._update_all_up_to_date == 1
+    assert window._update_all_spinner.busy is True
+    assert window.update_all_button.isEnabled() is True
+    assert window.check_button.isEnabled() is False
+
+    window._on_update_all()
+    assert window._pending_updates == 1
+
+    window._on_action_finished(
+        behind_id,
+        GitResult(
+            ok=True,
+            message="Pulled",
+            status=RepoStatus(ahead=0, behind=0, changed=0, branch="main", upstream="origin/main"),
+        ),
+    )
+
+    assert window._pending_updates == 0
+    assert window._update_all_succeeded == 1
+    assert window._update_all_failed == 0
+    assert window._update_all_spinner.busy is False
+    assert window.update_all_button.isEnabled() is True
+    assert window.check_button.isEnabled() is True
+    assert window.statusBar().currentMessage() == (
+        "Update finished: 1 updated, 1 already up to date"
+    )
+
+
+def test_update_all_nothing_to_update(qtbot, db_factory: SessionFactory, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+    repo_dir = tmp_path / "up-to-date-repo"
+    repo_dir.mkdir()
+    with db_factory() as session:
+        repo = add_repository(session, repo_dir)
+        repo_id = repo.id
+        session.commit()
+
+    with patch.object(MainWindow, "_on_check_updates"):
+        window = MainWindow(session_factory=db_factory)
+    qtbot.addWidget(window)
+
+    window._on_status_ready(
+        repo_id,
+        RepoStatus(ahead=0, behind=0, changed=0, branch="main", upstream="origin/main"),
+    )
+
+    with patch.object(window, "_start_action") as start_action:
+        window._on_update_all()
+
+    start_action.assert_not_called()
+    assert window._pending_updates == 0
+    assert window._update_all_spinner.busy is False
+    assert window.update_all_button.isEnabled() is True
+    assert window.statusBar().currentMessage() == "All repositories are up to date"
+
+
+def test_update_all_counts_failures(qtbot, db_factory: SessionFactory, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+    first_dir = tmp_path / "update-a"
+    second_dir = tmp_path / "update-b"
+    first_dir.mkdir()
+    second_dir.mkdir()
+    with db_factory() as session:
+        first = add_repository(session, first_dir)
+        second = add_repository(session, second_dir)
+        first_id, second_id = first.id, second.id
+        session.commit()
+
+    with patch.object(MainWindow, "_on_check_updates"):
+        window = MainWindow(session_factory=db_factory)
+    qtbot.addWidget(window)
+
+    for repo_id in (first_id, second_id):
+        window._on_status_ready(
+            repo_id,
+            RepoStatus(ahead=0, behind=1, changed=0, branch="main", upstream="origin/main"),
+        )
+
+    with patch.object(window, "_start_action") as start_action:
+        window._on_update_all()
+    assert start_action.call_count == 2
+
+    window._on_action_finished(
+        first_id,
+        GitResult(
+            ok=True,
+            message="Pulled",
+            status=RepoStatus(ahead=0, behind=0, changed=0, branch="main", upstream="origin/main"),
+        ),
+    )
+    assert window._pending_updates == 1
+    assert window._update_all_spinner.busy is True
+
+    window._on_action_finished(
+        second_id,
+        GitResult(ok=False, message="diverged"),
+    )
+
+    assert window._pending_updates == 0
+    assert window._update_all_succeeded == 1
+    assert window._update_all_failed == 1
+    assert window._update_all_spinner.busy is False
+    assert window.update_all_button.isEnabled() is True
+    assert window._rows[second_id].status_label.text() == "diverged"
+    assert window.statusBar().currentMessage() == "Update finished: 1 updated, 1 failed"
+
+
+def test_update_all_waits_for_remote_check(  # type: ignore[no-untyped-def]
+    qtbot, db_factory: SessionFactory, tmp_path: Path
+) -> None:
+    repo_dir = tmp_path / "waiting-repo"
+    repo_dir.mkdir()
+    with db_factory() as session:
+        repo = add_repository(session, repo_dir)
+        repo_id = repo.id
+        session.commit()
+
+    with patch.object(MainWindow, "_on_check_updates"):
+        window = MainWindow(session_factory=db_factory)
+    qtbot.addWidget(window)
+
+    window._on_status_ready(
+        repo_id,
+        RepoStatus(ahead=0, behind=3, changed=0, branch="main", upstream="origin/main"),
+    )
+    window._pending_checks = 1
+
+    with patch.object(window, "_start_action") as start_action:
+        window._on_update_all()
+
+    start_action.assert_not_called()
+    assert window._pending_updates == 0
+    assert window.statusBar().currentMessage() == "Wait for the remote check to finish"
+
+
+def test_update_app_action_in_menu_bar_next_to_settings(qtbot, db_factory: SessionFactory) -> None:  # type: ignore[no-untyped-def]
+    with patch.object(MainWindow, "_on_check_updates"):
+        window = MainWindow(session_factory=db_factory)
+    qtbot.addWidget(window)
+
+    assert window.findChild(QPushButton, "updateAppButton") is None
+    action = window.findChild(QAction, "updateAppAction")
+    assert action is window.update_app_action
+    assert action.text() == "Update App"
+    assert action.isEnabled() is False
+
+    menu_bar_texts = [menu_action.text() for menu_action in window.menuBar().actions()]
+    assert menu_bar_texts.index("Update App") == menu_bar_texts.index("&Settings") + 1
+
+    window._start_update_spinner()
+    assert window._update_spinner_timer.isActive()
+    assert not action.icon().isNull()
+
+    window._on_update_check_finished(True, "9.9.9")
+    assert not window._update_spinner_timer.isActive()
+    assert action.icon().isNull()
+    assert action.isEnabled() is True
+    assert action.text() == "Update to 9.9.9"
+    assert window.statusBar().currentMessage() == "Update available: 9.9.9"
+
+    window._on_update_check_finished(False, "Already on latest version")
+    assert action.isEnabled() is False
+    assert action.text() == "Update App"
