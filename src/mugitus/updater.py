@@ -11,6 +11,8 @@ from pathlib import Path
 from urllib.error import URLError
 from urllib.request import Request, urlopen
 
+import certifi
+
 from mugitus._version import __version__
 from mugitus.autostart import installed_exe_path, is_frozen
 
@@ -20,6 +22,13 @@ RELEASE_API_URL = f"https://api.github.com/repos/{REPO_OWNER}/{REPO_NAME}/releas
 RELEASE_DOWNLOAD_URL = (
     f"https://github.com/{REPO_OWNER}/{REPO_NAME}/releases/latest/download/mugitus.exe"
 )
+
+
+def _ssl_context() -> ssl.SSLContext:
+    """SSL context backed by certifi's CA bundle so HTTPS verification works
+    even when the system certificate store is incomplete (common on Windows)."""
+    ctx = ssl.create_default_context(cafile=certifi.where())
+    return ctx
 
 
 class UpdateError(Exception):
@@ -41,19 +50,19 @@ def check_for_update() -> tuple[bool, str]:
     Returns (update_available, latest_version)."""
     try:
         req = Request(RELEASE_API_URL, headers={"Accept": "application/vnd.github.v3+json"})
-        ctx = ssl.create_default_context()
+        ctx = _ssl_context()
         with urlopen(req, timeout=10, context=ctx) as response:
             data = json.load(response)
             latest_version = data.get("tag_name", "").lstrip("v")
             if not latest_version:
                 raise UpdateError("No version found in release data")
             return is_newer_version(latest_version, __version__), latest_version
-    except ssl.SSLCertVerificationError as exc:
-        raise UpdateError(
-            f"SSL certificate verification failed: {exc}\n"
-            "Install system CA certificates or set the SSL_CERT_FILE environment variable."
-        ) from exc
     except URLError as exc:
+        if isinstance(exc.reason, ssl.SSLCertVerificationError):
+            raise UpdateError(
+                f"SSL certificate verification failed: {exc.reason}\n"
+                "Install system CA certificates or set the SSL_CERT_FILE environment variable."
+            ) from exc
         raise UpdateError(f"Network error: {exc}") from exc
     except (json.JSONDecodeError, KeyError) as exc:
         raise UpdateError(f"Invalid response from GitHub: {exc}") from exc
@@ -69,7 +78,7 @@ def download_latest_release(
 
     try:
         req = Request(RELEASE_DOWNLOAD_URL, headers={"User-Agent": "Mugitus-Updater"})
-        ctx = ssl.create_default_context()
+        ctx = _ssl_context()
         with urlopen(req, timeout=60, context=ctx) as response:
             total_size = response.headers.get("Content-Length")
             total_size = int(total_size) if total_size else 0
@@ -93,16 +102,14 @@ def download_latest_release(
         if dest.stat().st_size == 0:
             raise UpdateError("Downloaded file is empty")
         return dest
-    except ssl.SSLCertVerificationError as exc:
-        if dest.exists():
-            dest.unlink(missing_ok=True)
-        raise UpdateError(
-            f"SSL certificate verification failed: {exc}\n"
-            "Install system CA certificates or set the SSL_CERT_FILE environment variable."
-        ) from exc
     except URLError as exc:
         if dest.exists():
             dest.unlink(missing_ok=True)
+        if isinstance(exc.reason, ssl.SSLCertVerificationError):
+            raise UpdateError(
+                f"SSL certificate verification failed: {exc.reason}\n"
+                "Install system CA certificates or set the SSL_CERT_FILE environment variable."
+            ) from exc
         raise UpdateError(f"Download failed: {exc}") from exc
 
 
