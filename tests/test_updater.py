@@ -2,7 +2,14 @@ from __future__ import annotations
 
 import io
 import json
-from unittest.mock import patch
+import subprocess
+import tempfile
+from email.message import Message
+from pathlib import Path
+from typing import Any
+from unittest.mock import MagicMock, patch
+from urllib.error import HTTPError
+from urllib.request import Request
 
 import pytest
 
@@ -10,8 +17,22 @@ from mugitus import updater
 from mugitus.updater import UpdateError, check_for_update, is_newer_version, parse_version
 
 
-def _fake_response(payload: dict[str, str]) -> io.BytesIO:
+def _fake_response(payload: dict[str, Any]) -> io.BytesIO:
     return io.BytesIO(json.dumps(payload).encode("utf-8"))
+
+
+class _DownloadResponse(io.BytesIO):
+    def __init__(self, data: bytes, content_length: int | None = None) -> None:
+        super().__init__(data)
+        self.headers = Message()
+        if content_length is not None:
+            self.headers["Content-Length"] = str(content_length)
+
+    def __enter__(self) -> _DownloadResponse:
+        return self
+
+    def __exit__(self, *args: object) -> None:
+        self.close()
 
 
 def test_parse_version() -> None:
@@ -27,21 +48,51 @@ def test_is_newer_version() -> None:
 
 
 def test_check_for_update_available() -> None:
-    with patch.object(updater, "urlopen", return_value=_fake_response({"tag_name": "v999.0.0"})):
+    with (
+        patch.object(updater, "_github_token", return_value=None),
+        patch.object(updater, "urlopen", return_value=_fake_response({"tag_name": "v999.0.0"})),
+    ):
         available, latest_version = check_for_update()
     assert available is True
     assert latest_version == "999.0.0"
 
 
 def test_check_for_update_not_available() -> None:
-    with patch.object(updater, "urlopen", return_value=_fake_response({"tag_name": "v0.0.1"})):
+    with (
+        patch.object(updater, "_github_token", return_value=None),
+        patch.object(updater, "urlopen", return_value=_fake_response({"tag_name": "v0.0.1"})),
+    ):
         available, latest_version = check_for_update()
     assert available is False
     assert latest_version == "0.0.1"
 
 
+def test_check_for_update_sends_token_for_private_repo() -> None:
+    with (
+        patch.object(updater, "_github_token", return_value="secret-token"),
+        patch.object(
+            updater, "urlopen", return_value=_fake_response({"tag_name": "v999.0.0"})
+        ) as mock_urlopen,
+    ):
+        check_for_update()
+    request = mock_urlopen.call_args.args[0]
+    assert isinstance(request, Request)
+    assert request.get_header("Authorization") == "Bearer secret-token"
+
+
+def test_check_for_update_hints_on_404_without_token() -> None:
+    error = HTTPError(updater.RELEASE_API_URL, 404, "Not Found", Message(), None)
+    with (
+        patch.object(updater, "_github_token", return_value=None),
+        patch.object(updater, "urlopen", side_effect=error),
+        pytest.raises(UpdateError, match="may be private"),
+    ):
+        check_for_update()
+
+
 def test_check_for_update_rejects_non_version_tag() -> None:
     with (
+        patch.object(updater, "_github_token", return_value=None),
         patch.object(updater, "urlopen", return_value=_fake_response({"tag_name": "latest"})),
         pytest.raises(UpdateError, match="Unrecognized release version"),
     ):
@@ -50,7 +101,55 @@ def test_check_for_update_rejects_non_version_tag() -> None:
 
 def test_check_for_update_missing_tag() -> None:
     with (
+        patch.object(updater, "_github_token", return_value=None),
         patch.object(updater, "urlopen", return_value=_fake_response({})),
         pytest.raises(UpdateError, match="No version found"),
     ):
         check_for_update()
+
+
+def test_github_token_prefers_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("GITHUB_TOKEN", " env-token ")
+    assert updater._github_token() == "env-token"
+
+
+def test_download_uses_api_asset_when_token_available(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(tempfile, "gettempdir", lambda: str(tmp_path))
+    release = {
+        "assets": [
+            {
+                "name": "mugitus.exe",
+                "url": "https://api.github.com/repos/potykion/mugitus/releases/assets/1",
+            }
+        ]
+    }
+    download = _DownloadResponse(b"exe-bytes", content_length=9)
+    with (
+        patch.object(updater, "_github_token", return_value="secret-token"),
+        patch.object(
+            updater,
+            "urlopen",
+            side_effect=[_fake_response(release), download],
+        ) as mock_urlopen,
+    ):
+        result = updater.download_latest_release()
+    assert result == tmp_path / "mugitus_update.exe"
+    assert result.read_bytes() == b"exe-bytes"
+    asset_request = mock_urlopen.call_args_list[1].args[0]
+    assert isinstance(asset_request, Request)
+    assert asset_request.full_url.endswith("/releases/assets/1")
+    assert asset_request.get_header("Authorization") == "Bearer secret-token"
+    assert asset_request.get_header("Accept") == "application/octet-stream"
+
+
+def test_resolve_token_falls_back_to_gh_cli(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+    monkeypatch.delenv("GH_TOKEN", raising=False)
+    completed = MagicMock(returncode=0, stdout="gh-token\n")
+    with (
+        patch.object(subprocess, "run", return_value=completed),
+        patch.object(updater, "_token_from_git_credential", return_value=None),
+    ):
+        assert updater._github_token() == "gh-token"

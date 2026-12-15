@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import json
+import os
 import ssl
+import subprocess
 import sys
 import tempfile
 from collections.abc import Callable
 from pathlib import Path
-from urllib.error import URLError
+from typing import Any, NoReturn
+from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 import certifi
@@ -22,6 +25,8 @@ RELEASE_API_URL = f"https://api.github.com/repos/{REPO_OWNER}/{REPO_NAME}/releas
 RELEASE_DOWNLOAD_URL = (
     f"https://github.com/{REPO_OWNER}/{REPO_NAME}/releases/latest/download/mugitus.exe"
 )
+ASSET_NAME = "mugitus.exe"
+_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
 def _ssl_context() -> ssl.SSLContext:
@@ -29,6 +34,91 @@ def _ssl_context() -> ssl.SSLContext:
     even when the system certificate store is incomplete (common on Windows)."""
     ctx = ssl.create_default_context(cafile=certifi.where())
     return ctx
+
+
+def _token_from_gh_cli() -> str | None:
+    """Read a GitHub token from an authenticated `gh` CLI, if installed."""
+    try:
+        result = subprocess.run(
+            ["gh", "auth", "token"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            creationflags=_NO_WINDOW,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    token = result.stdout.strip()
+    return token if result.returncode == 0 and token else None
+
+
+def _token_from_git_credential() -> str | None:
+    """Read a GitHub token stored in the system git credential helper."""
+    try:
+        result = subprocess.run(
+            ["git", "credential", "fill"],
+            input="protocol=https\nhost=github.com\n\n",
+            capture_output=True,
+            text=True,
+            timeout=5,
+            creationflags=_NO_WINDOW,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if result.returncode != 0:
+        return None
+    for line in result.stdout.splitlines():
+        if line.startswith("password="):
+            token = line.split("=", 1)[1].strip()
+            return token or None
+    return None
+
+
+def _github_token() -> str | None:
+    """Resolve a GitHub token so private-repository releases can be accessed."""
+    for env_var in ("GITHUB_TOKEN", "GH_TOKEN"):
+        token = os.environ.get(env_var, "").strip()
+        if token:
+            return token
+    return _token_from_gh_cli() or _token_from_git_credential()
+
+
+def _auth_headers(token: str | None) -> dict[str, str]:
+    headers = {"User-Agent": "Mugitus-Updater"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    return headers
+
+
+def _raise_http_error(exc: HTTPError, token: str | None) -> NoReturn:
+    if exc.code == 404 and token is None:
+        raise UpdateError(
+            "Release not found (HTTP 404). The repository may be private; "
+            "set GITHUB_TOKEN/GH_TOKEN or sign in with `gh auth login`."
+        ) from exc
+    raise UpdateError(f"Network error: {exc}") from exc
+
+
+def _fetch_latest_release(token: str | None) -> dict[str, Any]:
+    headers = _auth_headers(token)
+    headers["Accept"] = "application/vnd.github.v3+json"
+    req = Request(RELEASE_API_URL, headers=headers)
+    ctx = _ssl_context()
+    with urlopen(req, timeout=10, context=ctx) as response:
+        data: dict[str, Any] = json.load(response)
+        return data
+
+
+def _release_asset_url(token: str) -> str:
+    data = _fetch_latest_release(token)
+    assets: list[dict[str, Any]] = data.get("assets") or []
+    if not assets:
+        raise UpdateError("Latest release has no downloadable assets")
+    asset = next((a for a in assets if a.get("name") == ASSET_NAME), assets[0])
+    url = asset.get("url")
+    if not isinstance(url, str) or not url:
+        raise UpdateError("Latest release asset has no API URL")
+    return url
 
 
 class UpdateError(Exception):
@@ -48,19 +138,19 @@ def is_newer_version(latest: str, current: str) -> bool:
 def check_for_update() -> tuple[bool, str]:
     """Check GitHub for a newer release.
     Returns (update_available, latest_version)."""
+    token = _github_token()
     try:
-        req = Request(RELEASE_API_URL, headers={"Accept": "application/vnd.github.v3+json"})
-        ctx = _ssl_context()
-        with urlopen(req, timeout=10, context=ctx) as response:
-            data = json.load(response)
-            latest_version = data.get("tag_name", "").lstrip("v")
-            if not latest_version:
-                raise UpdateError("No version found in release data")
-            try:
-                newer = is_newer_version(latest_version, __version__)
-            except ValueError as exc:
-                raise UpdateError(f"Unrecognized release version: {latest_version!r}") from exc
-            return newer, latest_version
+        data = _fetch_latest_release(token)
+        latest_version = str(data.get("tag_name", "")).lstrip("v")
+        if not latest_version:
+            raise UpdateError("No version found in release data")
+        try:
+            newer = is_newer_version(latest_version, __version__)
+        except ValueError as exc:
+            raise UpdateError(f"Unrecognized release version: {latest_version!r}") from exc
+        return newer, latest_version
+    except HTTPError as exc:
+        _raise_http_error(exc, token)
     except URLError as exc:
         if isinstance(exc.reason, ssl.SSLCertVerificationError):
             raise UpdateError(
@@ -79,9 +169,18 @@ def download_latest_release(
     Returns path to downloaded file."""
     temp_dir = Path(tempfile.gettempdir())
     dest = temp_dir / "mugitus_update.exe"
+    token = _github_token()
 
     try:
-        req = Request(RELEASE_DOWNLOAD_URL, headers={"User-Agent": "Mugitus-Updater"})
+        if token:
+            # Private repositories only serve release assets through the API.
+            url = _release_asset_url(token)
+            headers = _auth_headers(token)
+            headers["Accept"] = "application/octet-stream"
+        else:
+            url = RELEASE_DOWNLOAD_URL
+            headers = _auth_headers(None)
+        req = Request(url, headers=headers)
         ctx = _ssl_context()
         with urlopen(req, timeout=60, context=ctx) as response:
             total_size = response.headers.get("Content-Length")
@@ -106,6 +205,10 @@ def download_latest_release(
         if dest.stat().st_size == 0:
             raise UpdateError("Downloaded file is empty")
         return dest
+    except HTTPError as exc:
+        if dest.exists():
+            dest.unlink(missing_ok=True)
+        _raise_http_error(exc, token)
     except URLError as exc:
         if dest.exists():
             dest.unlink(missing_ok=True)
@@ -115,6 +218,10 @@ def download_latest_release(
                 "Install system CA certificates or set the SSL_CERT_FILE environment variable."
             ) from exc
         raise UpdateError(f"Download failed: {exc}") from exc
+    except json.JSONDecodeError as exc:
+        if dest.exists():
+            dest.unlink(missing_ok=True)
+        raise UpdateError(f"Invalid response from GitHub: {exc}") from exc
 
 
 def install_update(downloaded_exe: Path) -> None:
