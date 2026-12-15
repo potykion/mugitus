@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import ssl
 import sys
 import tempfile
 from collections.abc import Callable
@@ -39,14 +41,18 @@ def check_for_update() -> tuple[bool, str]:
     Returns (update_available, latest_version)."""
     try:
         req = Request(RELEASE_API_URL, headers={"Accept": "application/vnd.github.v3+json"})
-        with urlopen(req, timeout=10) as response:
-            import json
-
+        ctx = ssl.create_default_context()
+        with urlopen(req, timeout=10, context=ctx) as response:
             data = json.load(response)
             latest_version = data.get("tag_name", "").lstrip("v")
             if not latest_version:
                 raise UpdateError("No version found in release data")
             return is_newer_version(latest_version, __version__), latest_version
+    except ssl.SSLCertVerificationError as exc:
+        raise UpdateError(
+            f"SSL certificate verification failed: {exc}\n"
+            "Install system CA certificates or set the SSL_CERT_FILE environment variable."
+        ) from exc
     except URLError as exc:
         raise UpdateError(f"Network error: {exc}") from exc
     except (json.JSONDecodeError, KeyError) as exc:
@@ -63,7 +69,8 @@ def download_latest_release(
 
     try:
         req = Request(RELEASE_DOWNLOAD_URL, headers={"User-Agent": "Mugitus-Updater"})
-        with urlopen(req, timeout=60) as response:
+        ctx = ssl.create_default_context()
+        with urlopen(req, timeout=60, context=ctx) as response:
             total_size = response.headers.get("Content-Length")
             total_size = int(total_size) if total_size else 0
             downloaded = 0
@@ -86,6 +93,13 @@ def download_latest_release(
         if dest.stat().st_size == 0:
             raise UpdateError("Downloaded file is empty")
         return dest
+    except ssl.SSLCertVerificationError as exc:
+        if dest.exists():
+            dest.unlink(missing_ok=True)
+        raise UpdateError(
+            f"SSL certificate verification failed: {exc}\n"
+            "Install system CA certificates or set the SSL_CERT_FILE environment variable."
+        ) from exc
     except URLError as exc:
         if dest.exists():
             dest.unlink(missing_ok=True)

@@ -6,7 +6,7 @@ import contextlib
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QRectF, QSize, Qt, QThreadPool, QTimer, QUrl
+from PySide6.QtCore import QEvent, QPoint, QRectF, QSize, Qt, QThreadPool, QTimer, QUrl
 from PySide6.QtGui import (
     QAction,
     QColor,
@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
     QListWidget,
     QListWidgetItem,
     QMainWindow,
+    QMenu,
     QMessageBox,
     QPushButton,
     QScrollArea,
@@ -144,6 +145,16 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(central)
         self.setStatusBar(QStatusBar(self))
 
+        self.status_label = QLabel("")
+        self.status_label.setObjectName("statusLabel")
+        self.status_label.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse
+            | Qt.TextInteractionFlag.TextSelectableByKeyboard
+        )
+        self.status_label.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.status_label.customContextMenuRequested.connect(self._show_status_context_menu)
+        self.statusBar().addPermanentWidget(self.status_label)
+
         self.add_button.clicked.connect(self._on_add_repository)
         self.check_button.clicked.connect(self._on_check_updates)
         self.update_all_button.clicked.connect(self._on_update_all)
@@ -200,7 +211,7 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Launch at startup", str(exc))
             return
         message = "Will launch at Windows startup" if checked else "Removed from Windows startup"
-        self.statusBar().showMessage(message, 4000)
+        self.show_status(message, 4000)
 
     def showEvent(self, event: QShowEvent) -> None:
         super().showEvent(event)
@@ -276,7 +287,7 @@ class MainWindow(QMainWindow):
         ids = [int(repo_id) for repo_id in ordered_ids]
         with get_session(self._session_factory) as session:
             reorder_repositories(session, ids)
-        self.statusBar().showMessage("Order saved", 2000)
+        self.show_status("Order saved", 2000)
 
     def _on_add_repository(self) -> None:
         selected = QFileDialog.getExistingDirectory(self, "Select Git Repository")
@@ -304,12 +315,12 @@ class MainWindow(QMainWindow):
             )
 
         if repo_id in self._rows:
-            self.statusBar().showMessage(f"Already added: {name}", 4000)
+            self.show_status(f"Already added: {name}", 4000)
             return
 
         self._add_row(repo_id, name, repo_path, ahead=ahead, behind=behind, changed=changed)
         self._update_empty_state()
-        self.statusBar().showMessage(f"Added {name}", 4000)
+        self.show_status(f"Added {name}", 4000)
         self._start_status_check(repo_id, Path(repo_path), fetch=True)
 
     def _on_remove(self, repo_id: int) -> None:
@@ -321,12 +332,12 @@ class MainWindow(QMainWindow):
             self.list_container.remove_row(row)
             row.deleteLater()
         self._update_empty_state()
-        self.statusBar().showMessage("Repository removed", 3000)
+        self.show_status("Repository removed", 3000)
 
     def _on_check_updates(self) -> None:
         if not self._rows or self._pending_checks > 0 or self._pending_updates > 0:
             return
-        self.statusBar().showMessage("Checking remotes…")
+        self.show_status("Checking remotes…")
         self._check_spinner.start(keep_text=True)
         self._pending_checks = len(self._rows)
         for repo_id, row in self._rows.items():
@@ -339,7 +350,7 @@ class MainWindow(QMainWindow):
         if not self._rows or self._pending_updates > 0:
             return
         if self._pending_checks > 0:
-            self.statusBar().showMessage("Wait for the remote check to finish", 4000)
+            self.show_status("Wait for the remote check to finish", 4000)
             return
 
         targets = [
@@ -351,7 +362,7 @@ class MainWindow(QMainWindow):
             1 for row in self._rows.values() if not row.is_busy and row.behind_count == 0
         )
         if not targets:
-            self.statusBar().showMessage("All repositories are up to date", 4000)
+            self.show_status("All repositories are up to date", 4000)
             return
 
         self._update_all_ids = set(targets)
@@ -363,7 +374,7 @@ class MainWindow(QMainWindow):
         self._update_all_spinner.start(keep_text=True)
         for repo_id in targets:
             self._start_action(repo_id, "pull")
-        self.statusBar().showMessage(f"Updating {len(targets)} repositories…")
+        self.show_status(f"Updating {len(targets)} repositories…")
 
     def _finish_update_all(self) -> None:
         self._update_all_spinner.stop()
@@ -379,11 +390,11 @@ class MainWindow(QMainWindow):
             summary = f"Update finished: {self._update_all_succeeded} updated"
         if self._update_all_up_to_date:
             summary += f", {self._update_all_up_to_date} already up to date"
-        self.statusBar().showMessage(summary, 6000)
+        self.show_status(summary, 6000)
 
     def _on_update_all_progress(self) -> None:
         completed = self._update_all_succeeded + self._update_all_failed
-        self.statusBar().showMessage(f"Updating repositories… {completed}/{self._update_all_total}")
+        self.show_status(f"Updating repositories… {completed}/{self._update_all_total}")
 
     def _on_check_app_updates(self) -> None:
         """Trigger app update check from menu."""
@@ -397,7 +408,7 @@ class MainWindow(QMainWindow):
         self.update_app_action.setEnabled(False)
         self.check_app_updates_action.setEnabled(False)
         self._start_update_spinner()
-        self.statusBar().showMessage("Checking for app updates…")
+        self.show_status("Checking for app updates…")
         worker = UpdateCheckWorker(self._signals)
         self._pool.start(worker)
 
@@ -428,20 +439,20 @@ class MainWindow(QMainWindow):
         self._stop_update_spinner()
         self.check_app_updates_action.setEnabled(True)
         if available:
-            self.statusBar().showMessage(f"Update available: {message}", 6000)
+            self.show_status(f"Update available: {message}", 6000)
             self.update_app_action.setEnabled(True)
             self.update_app_action.setText(f"Update to {message}")
         else:
-            self.statusBar().showMessage(message, 4000)
+            self.show_status(message, 4000)
             self.update_app_action.setEnabled(False)
             self.update_app_action.setText("Update App")
 
     def _on_update_progress(self, downloaded: int, total: int, message: str) -> None:
         if total > 0:
             pct = int(downloaded * 100 / total)
-            self.statusBar().showMessage(f"{message} ({pct}%)")
+            self.show_status(f"{message} ({pct}%)")
         else:
-            self.statusBar().showMessage(message)
+            self.show_status(message)
 
     def _on_update_finished(self, success: bool, message: str) -> None:
         self._stop_update_spinner()
@@ -449,11 +460,24 @@ class MainWindow(QMainWindow):
         self.update_app_action.setEnabled(True)
         self.update_app_action.setText("Update App")
         if success:
-            self.statusBar().showMessage(message, 3000)
+            self.show_status(message, 3000)
             # The app will exit via install_update()
         else:
             QMessageBox.warning(self, "Update Failed", message)
-            self.statusBar().showMessage("Update failed", 5000)
+            self.show_status("Update failed", 5000)
+
+    def show_status(self, message: str, timeout: int = 0) -> None:
+        self.status_label.setText(message)
+        self.statusBar().showMessage(message, timeout)
+
+    def _show_status_context_menu(self, position: QPoint) -> None:
+        menu = QMenu(self)
+        copy_action = menu.addAction("Copy")
+        copy_action.triggered.connect(self._copy_status)
+        menu.exec(self.status_label.mapToGlobal(position))
+
+    def _copy_status(self) -> None:
+        QApplication.clipboard().setText(self.status_label.text())
 
     def _on_check_one(self, repo_id: int) -> None:
         row = self._rows.get(repo_id)
@@ -461,7 +485,7 @@ class MainWindow(QMainWindow):
             return
         row.set_busy(True, action="check")
         row.clear_error()
-        self.statusBar().showMessage(f"Checking {row.name_label.text()}…")
+        self.show_status(f"Checking {row.name_label.text()}…")
         self._pending_checks += 1
         self._check_spinner.start(keep_text=True)
         self._start_status_check(repo_id, Path(row.repo_path), fetch=True)
@@ -523,7 +547,7 @@ class MainWindow(QMainWindow):
         busy_action: BusyAction = "pull" if action == "pull" else "push"
         row.set_busy(True, action=busy_action)
         row.clear_error()
-        self.statusBar().showMessage(f"{action.capitalize()} in progress…")
+        self.show_status(f"{action.capitalize()} in progress…")
         worker = ActionWorker(repo_id, Path(row.repo_path), action, self._signals)
         self._pool.start(worker)
 
@@ -586,7 +610,7 @@ class MainWindow(QMainWindow):
             self._pending_checks -= 1
             if self._pending_checks == 0:
                 self._check_spinner.stop()
-                self.statusBar().showMessage("Remote check finished", 4000)
+                self.show_status("Remote check finished", 4000)
 
     def _on_action_finished(self, repo_id: int, result: object) -> None:
         assert isinstance(result, GitResult)
@@ -614,7 +638,7 @@ class MainWindow(QMainWindow):
                 else:
                     self._on_update_all_progress()
             else:
-                self.statusBar().showMessage(result.message, 6000)
+                self.show_status(result.message, 6000)
             return
 
         status = result.status
@@ -640,7 +664,7 @@ class MainWindow(QMainWindow):
             else:
                 self._on_update_all_progress()
         else:
-            self.statusBar().showMessage(result.message, 5000)
+            self.show_status(result.message, 5000)
 
 
 APP_USER_MODEL_ID = "com.mugitus.app"
