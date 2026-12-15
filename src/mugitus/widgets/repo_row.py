@@ -14,18 +14,20 @@ from PySide6.QtWidgets import (
     QMenu,
     QPushButton,
     QSizePolicy,
-    QStyle,
     QVBoxLayout,
 )
 
 from mugitus.gitops.service import RemoteHost, browse_url_for_remote, remote_host_kind
+from mugitus.icons import svg_icon
 from mugitus.theme import set_has_commits, set_widget_role
 from mugitus.widgets.spinner import ButtonBusySpinner
 
 BusyAction = Literal["pull", "push", "check"]
 REPO_ID_MIME = "application/x-mugitus-repo-id"
-_LINK_BUTTON_HEIGHT = 22
-_LINK_ICON_SIZE = QSize(14, 14)
+_LINK_BUTTON_HEIGHT = 24
+_LINK_BUTTON_WIDTH = 26
+_LINK_ICON_SIZE = QSize(16, 16)
+_LINK_ICON_COLOR = "#475569"
 
 
 class RepoRowWidget(QFrame):
@@ -79,10 +81,6 @@ class RepoRowWidget(QFrame):
         set_widget_role(self.drag_handle, "dragHandle")
         self.drag_handle.installEventFilter(self)
 
-        info = QVBoxLayout()
-        info.setSpacing(2)
-        info.setContentsMargins(0, 0, 0, 0)
-
         self.name_label = QLabel(name)
         self.name_label.setObjectName(f"repoName_{repo_id}")
         set_widget_role(self.name_label, "repoName")
@@ -94,22 +92,28 @@ class RepoRowWidget(QFrame):
         self.folder_button = QPushButton()
         self.folder_button.setObjectName(f"folderButton_{repo_id}")
         self.folder_button.setToolTip(f"Open in file manager\n{path}")
-        self.folder_button.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_DirIcon))
+        self.folder_button.setIcon(svg_icon("folder", _LINK_ICON_COLOR))
         self.folder_button.setIconSize(_LINK_ICON_SIZE)
         set_widget_role(self.folder_button, "linkAction")
 
-        self.github_button = QPushButton("GH")
+        self.github_button = QPushButton()
         self.github_button.setObjectName(f"githubButton_{repo_id}")
+        self.github_button.setIcon(svg_icon("github", _LINK_ICON_COLOR))
+        self.github_button.setIconSize(_LINK_ICON_SIZE)
         set_widget_role(self.github_button, "linkAction")
         self.github_button.setVisible(False)
 
-        self.bitbucket_button = QPushButton("BB")
+        self.bitbucket_button = QPushButton()
         self.bitbucket_button.setObjectName(f"bitbucketButton_{repo_id}")
+        self.bitbucket_button.setIcon(svg_icon("bitbucket", _LINK_ICON_COLOR))
+        self.bitbucket_button.setIconSize(_LINK_ICON_SIZE)
         set_widget_role(self.bitbucket_button, "linkAction")
         self.bitbucket_button.setVisible(False)
 
-        self.web_button = QPushButton("↗")
+        self.web_button = QPushButton()
         self.web_button.setObjectName(f"webButton_{repo_id}")
+        self.web_button.setIcon(svg_icon("external-link", _LINK_ICON_COLOR))
+        self.web_button.setIconSize(_LINK_ICON_SIZE)
         set_widget_role(self.web_button, "linkAction")
         self.web_button.setVisible(False)
 
@@ -121,16 +125,12 @@ class RepoRowWidget(QFrame):
         ):
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             button.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
-            button.setFixedHeight(_LINK_BUTTON_HEIGHT)
+            button.setFixedSize(_LINK_BUTTON_WIDTH, _LINK_BUTTON_HEIGHT)
 
         links.addWidget(self.folder_button)
         links.addWidget(self.github_button)
         links.addWidget(self.bitbucket_button)
         links.addWidget(self.web_button)
-        links.addStretch(1)
-
-        info.addWidget(self.name_label)
-        info.addLayout(links)
 
         buttons = QHBoxLayout()
         buttons.setSpacing(4)
@@ -185,7 +185,10 @@ class RepoRowWidget(QFrame):
         buttons.addWidget(self.more_button)
 
         main.addWidget(self.drag_handle, alignment=Qt.AlignmentFlag.AlignVCenter)
-        main.addLayout(info, stretch=1)
+        main.addWidget(self.name_label, alignment=Qt.AlignmentFlag.AlignVCenter)
+        main.addSpacing(2)
+        main.addLayout(links)
+        main.addStretch(1)
         main.addLayout(buttons)
 
         self.status_label = QLabel("")

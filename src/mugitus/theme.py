@@ -305,17 +305,12 @@ QPushButton[role="pushAction"][hasCommits="true"]:hover {
 
 QPushButton[role="linkAction"] {
     background: transparent;
-    color: #64748b;
     border: 1px solid #e2e8f0;
-    padding: 1px 6px;
-    font-size: 11px;
-    font-weight: 700;
-    min-width: 24px;
+    padding: 0;
 }
 
 QPushButton[role="linkAction"]:hover {
     background: #f1f5f9;
-    color: #334155;
     border-color: #cbd5e1;
 }
 

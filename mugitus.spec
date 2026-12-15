@@ -62,11 +62,13 @@ alembic_datas, alembic_binaries, alembic_hiddenimports = collect_all(
 # so PyInstaller cannot discover their imports — list them explicitly.
 # PySide6.QtNetwork (QLocalServer/QLocalSocket for the single-instance
 # guard) is imported in mugitus.single_instance; list it explicitly so
-# Qt6Network.dll is always bundled.
+# Qt6Network.dll is always bundled. PySide6.QtSvg renders the repo row icons
+# in mugitus.icons, so Qt6Svg.dll must be bundled as well.
 extra_hiddenimports = [
     "logging.config",
     "mugitus.db.models",
     "PySide6.QtNetwork",
+    "PySide6.QtSvg",
 ]
 
 a = Analysis(

@@ -223,6 +223,7 @@ def test_folder_button_opens_file_manager(  # type: ignore[no-untyped-def]
         window = MainWindow(session_factory=db_factory)
     qtbot.addWidget(window)
     row = window._rows[repo_id]
+    assert not row.folder_button.icon().isNull()
 
     with patch("mugitus.widgets.repo_row.QDesktopServices.openUrl") as open_url:
         qtbot.mouseClick(row.folder_button, Qt.MouseButton.LeftButton)
@@ -261,6 +262,7 @@ def test_github_button_opens_browser(qtbot, db_factory: SessionFactory, tmp_path
     assert not row.github_button.isHidden()
     assert row.bitbucket_button.isHidden()
     assert row.web_button.isHidden()
+    assert not row.github_button.icon().isNull()
 
     with patch("mugitus.widgets.repo_row.QDesktopServices.openUrl") as open_url:
         qtbot.mouseClick(row.github_button, Qt.MouseButton.LeftButton)
@@ -296,6 +298,7 @@ def test_bitbucket_button_opens_browser(qtbot, db_factory: SessionFactory, tmp_p
     assert row.origin_host == "bitbucket"
     assert row.github_button.isHidden()
     assert not row.bitbucket_button.isHidden()
+    assert not row.bitbucket_button.icon().isNull()
 
     with patch("mugitus.widgets.repo_row.QDesktopServices.openUrl") as open_url:
         qtbot.mouseClick(row.bitbucket_button, Qt.MouseButton.LeftButton)
