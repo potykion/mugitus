@@ -22,6 +22,7 @@
 - `src/mugitus/` — пакет приложения
   - `app.py` — `MainWindow`, `create_app`, `run`
   - `autostart.py` — опция Launch at Windows startup (HKCU Run)
+  - `single_instance.py` — один экземпляр приложения: эксклюзивность через `QSharedMemory` (`QtCore`), активация окна первого инстанса через `QLocalServer`/`QLocalSocket` (`PySide6.QtNetwork`, не `QtCore`); второй запуск активирует окно первого и выходит
   - `paths.py` — каталог данных и URL SQLite
   - `db/` — модели, session, store, migrate
   - `alembic/` — миграции (upgrade на старте)

@@ -603,4 +603,7 @@ def run(argv: list[str] | None = None, db_path: Path | None = None) -> int:
         return 0
 
     window.show()
-    return app.exec()
+    try:
+        return app.exec()
+    finally:
+        guard.close()
