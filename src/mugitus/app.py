@@ -36,6 +36,7 @@ from PySide6.QtWidgets import (
 )
 
 from mugitus import autostart
+from mugitus._version import __version__
 from mugitus.db.session import SessionFactory, get_session, init_db
 from mugitus.db.store import (
     add_repository,
@@ -63,7 +64,7 @@ LOCAL_POLL_INTERVAL_MS = 30_000
 class MainWindow(QMainWindow):
     def __init__(self, session_factory: SessionFactory | None = None) -> None:
         super().__init__()
-        self.setWindowTitle("Mugitus")
+        self.setWindowTitle(f"Mugitus v{__version__}")
         self.setMinimumSize(800, 480)
 
         self._session_factory = session_factory or init_db()
@@ -97,7 +98,7 @@ class MainWindow(QMainWindow):
         brand.setSpacing(0)
         self.brand_title = QLabel("Mugitus")
         self.brand_title.setObjectName("brandTitle")
-        self.brand_subtitle = QLabel("Keep local git repositories in sync")
+        self.brand_subtitle = QLabel(f"Keep local git repositories in sync · v{__version__}")
         self.brand_subtitle.setObjectName("brandSubtitle")
         brand.addWidget(self.brand_title)
         brand.addWidget(self.brand_subtitle)
@@ -155,6 +156,10 @@ class MainWindow(QMainWindow):
         self.status_label.customContextMenuRequested.connect(self._show_status_context_menu)
         self.statusBar().addPermanentWidget(self.status_label)
 
+        self.version_label = QLabel(f"v{__version__}")
+        self.version_label.setObjectName("versionLabel")
+        self.statusBar().addPermanentWidget(self.version_label)
+
         self.add_button.clicked.connect(self._on_add_repository)
         self.check_button.clicked.connect(self._on_check_updates)
         self.update_all_button.clicked.connect(self._on_update_all)
@@ -190,6 +195,11 @@ class MainWindow(QMainWindow):
         self.check_app_updates_action.triggered.connect(self._on_check_app_updates)
         settings_menu.addAction(self.check_app_updates_action)
 
+        self.about_action = QAction("About Mugitus", self)
+        self.about_action.setObjectName("aboutAction")
+        self.about_action.triggered.connect(self._on_about)
+        settings_menu.addAction(self.about_action)
+
         self.update_app_action = QAction("Update App", self)
         self.update_app_action.setObjectName("updateAppAction")
         self.update_app_action.setEnabled(False)
@@ -200,6 +210,15 @@ class MainWindow(QMainWindow):
         self._update_spinner_timer = QTimer(self)
         self._update_spinner_timer.setInterval(16)
         self._update_spinner_timer.timeout.connect(self._tick_update_spinner)
+
+    def _on_about(self) -> None:
+        QMessageBox.about(
+            self,
+            "About Mugitus",
+            f"Mugitus v{__version__}\n\n"
+            "Desktop app for syncing multiple git repositories.\n"
+            "https://github.com/potykion/mugitus",
+        )
 
     def _on_launch_at_startup_toggled(self, checked: bool) -> None:
         try:
@@ -709,6 +728,7 @@ def create_app(
         autostart.sync_if_enabled()
     existing = QApplication.instance()
     app = existing if isinstance(existing, QApplication) else QApplication(argv or sys.argv)
+    app.setApplicationVersion(__version__)
     apply_theme(app)
     icon = _app_icon()
     if not icon.isNull():
@@ -728,6 +748,7 @@ def run(argv: list[str] | None = None, db_path: Path | None = None) -> int:
     app = QApplication.instance()
     if not isinstance(app, QApplication):
         app = QApplication(argv or sys.argv)
+    app.setApplicationVersion(__version__)
     _set_windows_app_id()
     with contextlib.suppress(OSError):
         autostart.sync_if_enabled()

@@ -54,6 +54,7 @@ Lockfile: `uv.lock` — всегда коммитить. Зависимости 
 - На PR и push: jobs `ruff`, `mypy`, `pytest` параллельно
 - На push в `main`: `build-exe` параллельно с QA → artifact; `release` только после успеха QA + build
 - Публичная ссылка: `https://github.com/potykion/mugitus/releases/latest/download/mugitus.exe`
+- Версионирование билдов: версия = `MAJOR.MINOR.PATCH`, где major.minor — из `[project] version` в `pyproject.toml` (бампится вручную), patch = число коммитов в `HEAD`. CI-job `build-exe` перед PyInstaller запускает `scripts/stamp_version.py` (прошивает `src/mugitus/_version.py` + отдаёт version в `GITHUB_OUTPUT`), релиз публикуется с тегом `vX.Y.Z` и тайтлом `Mugitus vX.Y.Z`, asset — `mugitus.exe` (поэтому `latest/download/mugitus.exe` всегда актуальна). Версия видна в заголовке окна, подписи, статус-баре (label `versionLabel`), Settings → About и в Windows VERSIONINFO exe (`mugitus.spec` генерирует `version_info` из `_version.py`). Не коммитить застампленный `_version.py` с CI-патчем
 
 Не ломай gate: release не должен публиковать `latest`, если QA упал.
 

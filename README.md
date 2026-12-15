@@ -10,7 +10,7 @@ Desktop-приложение на **Python + PySide6** для синхрониз
 
 [mugitus.exe](https://github.com/potykion/mugitus/releases/latest/download/mugitus.exe)
 
-После каждого пуша в `main` CI прогоняет QA и публикует свежий билд в [Releases → Latest](https://github.com/potykion/mugitus/releases/latest).
+После каждого пуша в `main` CI прогоняет QA и публикует свежий билд в [Releases](https://github.com/potykion/mugitus/releases/latest) с версионным тегом `vMAJOR.MINOR.PATCH`, где PATCH — число коммитов в `main`. Та же версия видна в заголовке окна, подписи и статус-баре приложения, а также в свойствах exe (Windows VERSIONINFO).
 
 ## Быстрый старт
 
@@ -51,7 +51,9 @@ uv run pyinstaller --noconfirm mugitus.spec
 Workflow [`.github/workflows/ci.yml`](.github/workflows/ci.yml):
 
 1. Параллельно: `ruff`, `mypy`, `pytest`
-2. После успеха на `main`: сборка Windows exe (PyInstaller) и публикация в release `latest`
+2. После успеха на `main`: сборка Windows exe (версия `MAJOR.MINOR.PATCH` вшивается скриптом `scripts/stamp_version.py`) и публикация versioned-релиза `vX.Y.Z` (`Mugitus vX.Y.Z`, asset `mugitus.exe`); ссылка `releases/latest/download/mugitus.exe` при этом всегда указывает на актуальную версию
+
+Версия задаётся так: major.minor берётся из `[project] version` в `pyproject.toml` (руками бампится только он, напр. `0.2.0`), patch = число коммитов в `HEAD`. Локально из исходников приложение показывает базовую версию из `src/mugitus/_version.py`.
 
 ## Структура
 

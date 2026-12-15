@@ -65,12 +65,17 @@ jobs:
     name: build-exe
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: windows-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     env:
       # Keep uv's cache on the workspace volume so installs can hardlink
       # instead of falling back to slow full copies across volumes.
       UV_CACHE_DIR: ${{ github.workspace }}/.uv-cache
     steps:
+      # fetch-depth 0: the build version patch is the commit count.
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
       # No uv cache: downloading deps from PyPI (~2-5 s) is faster than
       # restoring/saving the ~100+ MB cache tarball on the Windows runner.
       - uses: astral-sh/setup-uv@v10.4.0
@@ -78,12 +83,15 @@ jobs:
           enable-cache: false
       - name: Sync
         run: uv sync --frozen --all-groups
+      - name: Stamp build version
+        id: version
+        run: uv run python scripts/stamp_version.py
       - name: Build exe
         run: uv run pyinstaller --noconfirm mugitus.spec
       - name: Upload artifact
         uses: actions/upload-artifact@v7
         with:
-          name: mugitus-windows
+          name: mugitus-v${{ steps.version.outputs.version }}
           path: dist/mugitus.exe
           if-no-files-found: error
           # The exe is already compressed by PyInstaller; recompressing it
@@ -97,22 +105,37 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+      TAG: v${{ needs.build.outputs.version }}
     steps:
       - uses: actions/checkout@v5
       - name: Download artifact
         uses: actions/download-artifact@v7
         with:
-          name: mugitus-windows
-      - name: Publish latest release
+          name: mugitus-v${{ needs.build.outputs.version }}
+      - name: Publish versioned release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           # checkout is required: --cleanup-tag shells out to git.
+          # Drop the pre-versioning rolling `latest` release if it still exists.
           gh release delete latest --yes --cleanup-tag --repo "${GITHUB_REPOSITORY}" || true
-          gh release create latest "mugitus.exe" \
-            --repo "${GITHUB_REPOSITORY}" \
-            --title "Latest" \
-            --notes "Automated Windows build from \`${GITHUB_SHA}\`.
+          NOTES="Windows build **${TAG}** — the app title bar shows the same version.
 
-          Download: https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/mugitus.exe" \
-            --latest
+          Commit: \`${GITHUB_SHA}\`
+
+          Download: https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/mugitus.exe"
+          if gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            # Re-run of the same commit: refresh the asset in place.
+            gh release upload "${TAG}" "mugitus.exe" --clobber --repo "${GITHUB_REPOSITORY}"
+            gh release edit "${TAG}" --repo "${GITHUB_REPOSITORY}" \
+              --title "Mugitus ${TAG}" --notes "${NOTES}"
+          else
+            gh release create "${TAG}" "mugitus.exe" \
+              --repo "${GITHUB_REPOSITORY}" \
+              --target "${GITHUB_SHA}" \
+              --title "Mugitus ${TAG}" \
+              --notes "${NOTES}" \
+              --latest
+          fi

@@ -1,7 +1,55 @@
 # -*- mode: python ; coding: utf-8 -*-
 """PyInstaller spec for mugitus one-file Windows build."""
 
+import re
+import tempfile
+from pathlib import Path
+
 from PyInstaller.utils.hooks import collect_all
+
+_version_match = re.search(
+    r'__version__\s*=\s*"([^"]+)"',
+    Path("src/mugitus/_version.py").read_text(encoding="utf-8"),
+)
+if _version_match is None:
+    raise RuntimeError("Could not read __version__ from src/mugitus/_version.py")
+APP_VERSION = _version_match.group(1)
+_version_parts = [int(part) for part in APP_VERSION.split(".")]
+_file_version = tuple((_version_parts + [0, 0, 0, 0])[:4])
+
+# Windows VERSIONINFO so the embedded version is visible in Explorer
+# file properties and `dir` output, next to the in-app version label.
+version_info_path = Path(tempfile.gettempdir()) / "mugitus_version_info.txt"
+version_info_path.write_text(
+    f"""VSVersionInfo(
+  ffi=FixedFileInfo(
+    filevers={_file_version!r},
+    prodvers={_file_version!r},
+    mask=0x3f,
+    flags=0x0,
+    OS=0x40004,
+    fileType=0x1,
+    subtype=0x0,
+    date=(0, 0)
+    ),
+  kids=[
+    StringFileInfo(
+      [
+      StringTable(
+        '040904B0',
+        [StringStruct('FileDescription', 'Mugitus'),
+        StringStruct('FileVersion', '{".".join(map(str, _file_version))}'),
+        StringStruct('InternalName', 'mugitus'),
+        StringStruct('OriginalFilename', 'mugitus.exe'),
+        StringStruct('ProductName', 'Mugitus'),
+        StringStruct('ProductVersion', '{APP_VERSION}')])
+      ]),
+    VarFileInfo([VarStruct('Translation', [1033, 1200])])
+  ]
+)
+""",
+    encoding="utf-8",
+)
 
 # alembic.testing is only used by Alembic's own test suite; collecting it drags
 # pytest into the bundle and slows down the Analysis step.
@@ -61,4 +109,5 @@ exe = EXE(
     codesign_identity=None,
     entitlements_file=None,
     icon="assets/mugitus.ico",
+    version=str(version_info_path),
 )

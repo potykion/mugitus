@@ -56,7 +56,11 @@ def check_for_update() -> tuple[bool, str]:
             latest_version = data.get("tag_name", "").lstrip("v")
             if not latest_version:
                 raise UpdateError("No version found in release data")
-            return is_newer_version(latest_version, __version__), latest_version
+            try:
+                newer = is_newer_version(latest_version, __version__)
+            except ValueError as exc:
+                raise UpdateError(f"Unrecognized release version: {latest_version!r}") from exc
+            return newer, latest_version
     except URLError as exc:
         if isinstance(exc.reason, ssl.SSLCertVerificationError):
             raise UpdateError(

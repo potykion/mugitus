@@ -122,6 +122,12 @@ QLabel#brandSubtitle {
     padding-bottom: 2px;
 }
 
+QLabel#versionLabel {
+    font-size: 12px;
+    color: #94a3b8;
+    padding-left: 10px;
+}
+
 QLabel#emptyLabel {
     font-size: 14px;
     color: #64748b;

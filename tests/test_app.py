@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import tomllib
 from pathlib import Path
 from unittest.mock import patch
 
@@ -16,7 +17,14 @@ from mugitus.gitops.service import GitResult, RepoStatus
 
 
 def test_version() -> None:
-    assert __version__ == "0.1.0"
+    parts = __version__.split(".")
+    assert len(parts) == 3
+    assert all(part.isdigit() for part in parts)
+    pyproject = tomllib.loads(
+        (Path(__file__).parent.parent / "pyproject.toml").read_text(encoding="utf-8")
+    )
+    base_parts = str(pyproject["project"]["version"]).split(".")
+    assert parts[:2] == base_parts[:2]
 
 
 def test_hex_to_colorref() -> None:
@@ -32,7 +40,12 @@ def test_main_window_empty_state(qtbot, db_factory: SessionFactory) -> None:  # 
     empty = window.findChild(QLabel, "emptyLabel")
     assert isinstance(empty, QLabel)
     assert not empty.isHidden()
-    assert window.windowTitle() == "Mugitus"
+    assert window.windowTitle() == f"Mugitus v{__version__}"
+    assert window.brand_subtitle.text().endswith(f"v{__version__}")
+    version_label = window.findChild(QLabel, "versionLabel")
+    assert isinstance(version_label, QLabel)
+    assert version_label.text() == f"v{__version__}"
+    assert window.about_action.text() == "About Mugitus"
     assert window.findChild(QPushButton, "addRepoButton") is not None
     assert window.findChild(QPushButton, "checkUpdatesButton") is not None
     assert window.findChild(QPushButton, "updateAllButton") is not None
