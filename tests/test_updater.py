@@ -144,6 +144,31 @@ def test_download_uses_api_asset_when_token_available(
     assert asset_request.get_header("Accept") == "application/octet-stream"
 
 
+def test_install_update_targets_running_exe_without_exiting_worker(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import sys
+
+    target = tmp_path / "mugitus.exe"
+    downloaded = tmp_path / "mugitus_update.exe"
+    downloaded.write_bytes(b"new")
+    monkeypatch.setattr(sys, "executable", str(target))
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(tempfile, "gettempdir", lambda: str(tmp_path))
+    with (
+        patch.object(updater, "is_frozen", return_value=True),
+        patch.object(subprocess, "Popen") as popen,
+    ):
+        updater.install_update(downloaded)
+
+    popen.assert_called_once()
+    batch_script = tmp_path / "mugitus_update.bat"
+    assert popen.call_args.args[0] == [str(batch_script)]
+    content = batch_script.read_text(encoding="utf-8")
+    assert str(target) in content
+    assert str(downloaded) in content
+
+
 def test_resolve_token_falls_back_to_gh_cli(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("GITHUB_TOKEN", raising=False)
     monkeypatch.delenv("GH_TOKEN", raising=False)

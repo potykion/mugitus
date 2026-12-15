@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import tomllib
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from PySide6.QtCore import QEvent, Qt
 from PySide6.QtGui import QAction
@@ -604,3 +604,23 @@ def test_update_app_action_in_menu_bar_next_to_settings(qtbot, db_factory: Sessi
     window._on_update_check_finished(False, "Already on latest version")
     assert action.isEnabled() is False
     assert action.text() == "Update App"
+
+
+def test_on_update_app_starts_download_worker(qtbot, db_factory: SessionFactory) -> None:  # type: ignore[no-untyped-def]
+    with patch.object(MainWindow, "_on_check_updates"):
+        window = MainWindow(session_factory=db_factory)
+    qtbot.addWidget(window)
+    window._on_update_check_finished(True, "9.9.9")
+
+    fake_pool = MagicMock()
+    with (
+        patch("mugitus.app.UpdateDownloadWorker") as worker_cls,
+        patch.object(window, "_pool", fake_pool),
+    ):
+        window._on_update_app()
+
+    worker_cls.assert_called_once_with(window._signals)
+    fake_pool.start.assert_called_once_with(worker_cls.return_value)
+    assert not window.update_app_action.isEnabled()
+    assert not window.check_app_updates_action.isEnabled()
+    assert window._update_spinner_timer.isActive()

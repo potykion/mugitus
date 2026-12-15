@@ -17,7 +17,7 @@ from urllib.request import Request, urlopen
 import certifi
 
 from mugitus._version import __version__
-from mugitus.autostart import installed_exe_path, is_frozen
+from mugitus.autostart import is_frozen
 
 REPO_OWNER = "potykion"
 REPO_NAME = "mugitus"
@@ -229,12 +229,12 @@ def install_update(downloaded_exe: Path) -> None:
     if not is_frozen():
         raise UpdateError("Cannot update when running from source")
 
-    target = installed_exe_path()
+    target = Path(sys.executable).resolve()
 
     # On Windows, we can't replace a running executable directly.
     # Use a batch script to replace after exit.
     if sys.platform == "win32":
-        batch_script = target.with_suffix(".bat")
+        batch_script = Path(tempfile.gettempdir()) / "mugitus_update.bat"
         batch_content = f"""@echo off
 :wait
 timeout /t 1 /nobreak >nul
@@ -245,14 +245,10 @@ start "" "{target}"
 del "%~f0"
 """
         batch_script.write_text(batch_content, encoding="utf-8")
-        import subprocess
-
-        subprocess.Popen([str(batch_script)], creationflags=subprocess.CREATE_NO_WINDOW)
-        sys.exit(0)
+        subprocess.Popen([str(batch_script)], creationflags=_NO_WINDOW)
     else:
         # For non-Windows (not our target but kept for completeness)
         downloaded_exe.replace(target)
-        sys.exit(0)
 
 
 def run_update_check_and_install(

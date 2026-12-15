@@ -55,6 +55,7 @@ from mugitus.workers import (
     ActionWorker,
     StatusWorker,
     UpdateCheckWorker,
+    UpdateDownloadWorker,
     WorkerSignals,
 )
 
@@ -420,8 +421,13 @@ class MainWindow(QMainWindow):
         self._start_update_check()
 
     def _on_update_app(self) -> None:
-        """Trigger app update check from button."""
-        self._start_update_check()
+        """Download and install the available app update."""
+        self.update_app_action.setEnabled(False)
+        self.check_app_updates_action.setEnabled(False)
+        self._start_update_spinner()
+        self.show_status("Downloading update…")
+        worker = UpdateDownloadWorker(self._signals)
+        self._pool.start(worker)
 
     def _start_update_check(self) -> None:
         self.update_app_action.setEnabled(False)
@@ -480,7 +486,9 @@ class MainWindow(QMainWindow):
         self.update_app_action.setText("Update App")
         if success:
             self.show_status(message, 3000)
-            # The app will exit via install_update()
+            # install_update() scheduled the replacement; quit so Windows releases
+            # the running exe and the batch script can swap it.
+            QTimer.singleShot(100, self.close)
         else:
             QMessageBox.warning(self, "Update Failed", message)
             self.show_status("Update failed", 5000)

@@ -96,5 +96,5 @@ class UpdateDownloadWorker(QRunnable):
             self.signals.update_progress.emit(size, size, "Installing...")
             install_update(downloaded)
             self.signals.update_finished.emit(True, "Update installed, restarting...")
-        except UpdateError as exc:
+        except (UpdateError, OSError) as exc:
             self.signals.update_finished.emit(False, str(exc))
