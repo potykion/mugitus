@@ -358,6 +358,28 @@ QPushButton[role="menuAction"]:pressed {
     color: #334155;
 }
 
+QPushButton[role="deleteAction"] {
+    background: #fef2f2;
+    color: #b91c1c;
+    border: 1px solid #fecaca;
+    padding: 4px 10px;
+}
+
+QPushButton[role="deleteAction"]:hover {
+    background: #fee2e2;
+    border-color: #fca5a5;
+}
+
+QPushButton[role="deleteAction"]:pressed {
+    background: #fecaca;
+}
+
+QPushButton[role="deleteAction"]:disabled {
+    background: #f8fafc;
+    color: #94a3b8;
+    border-color: #e2e8f0;
+}
+
 QScrollBar:vertical {
     background: transparent;
     width: 10px;

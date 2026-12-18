@@ -12,11 +12,14 @@ from PySide6.QtGui import (
     QColor,
     QDesktopServices,
     QIcon,
+    QKeySequence,
     QPainter,
     QPixmap,
+    QShortcut,
     QShowEvent,
 )
 from PySide6.QtWidgets import (
+    QAbstractItemView,
     QApplication,
     QDialog,
     QDialogButtonBox,
@@ -46,8 +49,15 @@ from mugitus.db.store import (
     update_counts,
 )
 from mugitus.dwm import apply_caption_colors
-from mugitus.gitops.service import GitError, GitResult, RepoStatus, is_git_repo, list_changed_files
-from mugitus.theme import apply_theme
+from mugitus.gitops.service import (
+    GitError,
+    GitResult,
+    RepoStatus,
+    delete_working_path,
+    is_git_repo,
+    list_changed_files,
+)
+from mugitus.theme import apply_theme, set_widget_role
 from mugitus.widgets.repo_list import RepoListContainer
 from mugitus.widgets.repo_row import BusyAction, RepoRowWidget
 from mugitus.widgets.spinner import ButtonBusySpinner, paint_progress_ring
@@ -544,16 +554,93 @@ class MainWindow(QMainWindow):
         dialog.resize(480, 360)
         layout = QVBoxLayout(dialog)
         listing = QListWidget(dialog)
-        listing.setToolTip("Double-click to open in the default editor")
+        listing.setToolTip("Double-click to open in the default editor; press Delete to remove")
+        listing.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         listing.addItems(files)
         listing.itemActivated.connect(lambda item, repo=path: self._open_changed_file(repo, item))
         layout.addWidget(listing)
+
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        delete_button = buttons.addButton("Delete", QDialogButtonBox.ButtonRole.ActionRole)
+        delete_button.setObjectName("deleteChangesButton")
+        delete_button.setToolTip("Delete selected files from disk")
+        delete_button.setEnabled(False)
+        set_widget_role(delete_button, "deleteAction")
         buttons.rejected.connect(dialog.reject)
         layout.addWidget(buttons)
+
+        deleted_any = False
+
+        def selected_names() -> list[str]:
+            return [item.text().strip() for item in listing.selectedItems() if item.text().strip()]
+
+        def sync_delete_button() -> None:
+            delete_button.setEnabled(bool(listing.selectedItems()))
+
+        def delete_selected() -> None:
+            nonlocal deleted_any
+            names = selected_names()
+            if not names:
+                return
+            deleted, errors = self._delete_changed_files(dialog, path, names)
+            if deleted:
+                deleted_any = True
+                try:
+                    remaining = list_changed_files(path)
+                except GitError as exc:
+                    QMessageBox.warning(dialog, "Changes", str(exc))
+                    remaining = []
+                listing.clear()
+                listing.addItems(remaining)
+            if errors:
+                QMessageBox.warning(
+                    dialog, "Delete files", "Could not delete:\n\n" + "\n".join(errors)
+                )
+
+        listing.itemSelectionChanged.connect(sync_delete_button)
+        delete_button.clicked.connect(delete_selected)
+        delete_shortcut = QShortcut(QKeySequence(Qt.Key.Key_Delete), listing)
+        delete_shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        delete_shortcut.activated.connect(delete_selected)
+
         _ = dialog.winId()
         apply_caption_colors(dialog)
         dialog.exec()
+        if deleted_any:
+            self._start_status_check(repo_id, path, fetch=False, silent=True)
+
+    def _delete_changed_files(
+        self,
+        parent: QWidget,
+        repo_path: Path,
+        relative_paths: list[str],
+    ) -> tuple[int, list[str]]:
+        """Delete selected paths after confirmation; return (deleted count, errors)."""
+        if not relative_paths:
+            return 0, []
+        preview = "\n".join(relative_paths[:10])
+        if len(relative_paths) > 10:
+            preview += f"\n… and {len(relative_paths) - 10} more"
+        answer = QMessageBox.question(
+            parent,
+            "Delete files",
+            f"Delete {len(relative_paths)} item(s) from disk?\n\n"
+            f"{preview}\n\nThis cannot be undone.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return 0, []
+        deleted = 0
+        errors: list[str] = []
+        for relative in relative_paths:
+            try:
+                delete_working_path(repo_path, relative)
+            except (GitError, OSError) as exc:
+                errors.append(f"{relative}: {exc}")
+            else:
+                deleted += 1
+        return deleted, errors
 
     def _open_changed_file(self, repo_path: Path, item: QListWidgetItem) -> None:
         """Open a changed file with the OS default application (e.g. VS Code)."""

@@ -6,7 +6,7 @@ from unittest.mock import MagicMock, patch
 
 from PySide6.QtCore import QEvent, Qt
 from PySide6.QtGui import QAction
-from PySide6.QtWidgets import QLabel, QListWidgetItem, QPushButton
+from PySide6.QtWidgets import QLabel, QListWidgetItem, QMessageBox, QPushButton
 
 from mugitus import __version__
 from mugitus.app import MainWindow, create_app
@@ -355,6 +355,39 @@ def test_open_changed_file_uses_desktop_services(  # type: ignore[no-untyped-def
     open_url.assert_called_once()
     opened = open_url.call_args.args[0]
     assert Path(opened.toLocalFile()) == target.resolve()
+
+
+def test_delete_changed_files_confirms_and_removes(  # type: ignore[no-untyped-def]
+    qtbot, db_factory: SessionFactory, tmp_path: Path
+) -> None:
+    repo_dir = tmp_path / "delete-repo"
+    repo_dir.mkdir()
+    first = repo_dir / "a.tmp"
+    second = repo_dir / "b.tmp"
+    first.write_text("1", encoding="utf-8")
+    second.write_text("2", encoding="utf-8")
+
+    with patch.object(MainWindow, "_on_check_updates"):
+        window = MainWindow(session_factory=db_factory)
+    qtbot.addWidget(window)
+
+    with patch(
+        "mugitus.app.QMessageBox.question",
+        return_value=QMessageBox.StandardButton.No,
+    ):
+        deleted, errors = window._delete_changed_files(window, repo_dir, ["a.tmp"])
+    assert (deleted, errors) == (0, [])
+    assert first.exists()
+
+    with patch(
+        "mugitus.app.QMessageBox.question",
+        return_value=QMessageBox.StandardButton.Yes,
+    ):
+        deleted, errors = window._delete_changed_files(window, repo_dir, ["a.tmp", "b.tmp"])
+    assert deleted == 2
+    assert errors == []
+    assert not first.exists()
+    assert not second.exists()
 
 
 def test_changes_hidden_when_clean(qtbot, db_factory: SessionFactory, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]

@@ -5,8 +5,12 @@ import sys
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from mugitus.gitops.service import (
+    GitError,
     browse_url_for_remote,
+    delete_working_path,
     fetch_status,
     is_git_repo,
     list_changed_files,
@@ -166,3 +170,29 @@ def test_list_changed_files_parses_porcelain() -> None:
         "renamed.txt",
         "path with spaces.txt",
     ]
+
+
+def test_delete_working_path_removes_file_and_directory(tmp_path: Path) -> None:
+    target = tmp_path / "sub dir" / "tmp_logs.json"
+    target.parent.mkdir()
+    target.write_text("{}", encoding="utf-8")
+    delete_working_path(tmp_path, "sub dir/tmp_logs.json")
+    assert not target.exists()
+
+    extra = tmp_path / "nested"
+    extra.mkdir()
+    (extra / "file.txt").write_text("x", encoding="utf-8")
+    delete_working_path(tmp_path, "nested")
+    assert not extra.exists()
+
+
+def test_delete_working_path_rejects_outside_and_missing(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    outside = tmp_path / "outside.txt"
+    outside.write_text("keep", encoding="utf-8")
+
+    for relative in ("../outside.txt", ".", ".git/config", "missing.txt"):
+        with pytest.raises(GitError):
+            delete_working_path(repo, relative)
+    assert outside.exists()

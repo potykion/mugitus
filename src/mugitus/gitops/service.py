@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import codecs
+import shutil
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -173,6 +174,27 @@ def list_changed_files(path: Path) -> list[str]:
     """Return uncommitted paths, including untracked files."""
     output = _run(["status", "--porcelain", "-uall"], path).stdout
     return [_porcelain_path(line) for line in output.splitlines() if line.strip()]
+
+
+def delete_working_path(path: Path, relative: str) -> Path:
+    """Remove a changed file or directory from the repository work tree."""
+    root = path.resolve()
+    target = (root / relative).resolve()
+    if target == root:
+        raise GitError("Refusing to delete the repository root")
+    try:
+        resolved_relative = target.relative_to(root)
+    except ValueError as exc:
+        raise GitError(f"Path is outside the repository: {relative}") from exc
+    if resolved_relative.parts and resolved_relative.parts[0].lower() == ".git":
+        raise GitError("Refusing to delete git metadata")
+    if target.is_dir() and not target.is_symlink():
+        shutil.rmtree(target)
+    elif target.exists() or target.is_symlink():
+        target.unlink()
+    else:
+        raise GitError(f"Path not found: {relative}")
+    return target
 
 
 def _changed_count(path: Path) -> int:
