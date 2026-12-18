@@ -163,10 +163,38 @@ def test_install_update_targets_running_exe_without_exiting_worker(
 
     popen.assert_called_once()
     batch_script = tmp_path / "mugitus_update.bat"
-    assert popen.call_args.args[0] == [str(batch_script)]
+    assert popen.call_args.args[0] == ["cmd", "/c", str(batch_script)]
     content = batch_script.read_text(encoding="utf-8")
     assert str(target) in content
     assert str(downloaded) in content
+    assert 'start "" "' in content
+
+
+def test_install_update_strips_pyinstaller_env_for_relaunch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import sys
+
+    target = tmp_path / "mugitus.exe"
+    downloaded = tmp_path / "mugitus_update.exe"
+    downloaded.write_bytes(b"new")
+    monkeypatch.setattr(sys, "executable", str(target))
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(tempfile, "gettempdir", lambda: str(tmp_path))
+    monkeypatch.setenv("_PYI_ARCHIVE_FILE", str(target))
+    monkeypatch.setenv("_PYI_PARENT_PROCESS_LEVEL", "1")
+    monkeypatch.setenv("_MEIPASS2", str(tmp_path / "_MEI00026a502"))
+    monkeypatch.setenv("_MEIPASS", str(tmp_path / "_MEI00026a502"))
+    monkeypatch.setenv("PATH", r"C:\Windows\System32")
+    with (
+        patch.object(updater, "is_frozen", return_value=True),
+        patch.object(subprocess, "Popen") as popen,
+    ):
+        updater.install_update(downloaded)
+
+    env = popen.call_args.kwargs["env"]
+    assert not any(key.upper().startswith(("_PYI_", "_MEI")) for key in env)
+    assert env.get("PATH") == r"C:\Windows\System32"
 
 
 def test_resolve_token_falls_back_to_gh_cli(monkeypatch: pytest.MonkeyPatch) -> None:

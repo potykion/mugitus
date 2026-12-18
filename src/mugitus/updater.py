@@ -224,6 +224,24 @@ def download_latest_release(
         raise UpdateError(f"Invalid response from GitHub: {exc}") from exc
 
 
+def _launch_env() -> dict[str, str]:
+    """Environment for the detached updater script.
+
+    The PyInstaller onefile bootloader exports variables such as
+    ``_PYI_ARCHIVE_FILE`` / ``_MEIPASS`` so that child processes spawned by
+    the frozen app reuse the parent's ``_MEIxxxxxx`` extraction directory.
+    The relaunched executable must not inherit them: the parent's temp dir
+    is removed when the old process exits, and the new process would fail
+    with "Failed to load Python DLL ... python311.dll".
+    """
+    env = os.environ.copy()
+    for key in list(env):
+        upper = key.upper()
+        if upper.startswith(("_PYI_", "_MEI")):
+            env.pop(key)
+    return env
+
+
 def install_update(downloaded_exe: Path) -> None:
     """Replace the current executable with the downloaded one."""
     if not is_frozen():
@@ -235,17 +253,30 @@ def install_update(downloaded_exe: Path) -> None:
     # Use a batch script to replace after exit.
     if sys.platform == "win32":
         batch_script = Path(tempfile.gettempdir()) / "mugitus_update.bat"
+        # Retry the move (instead of deleting the old exe first) so a failed
+        # swap never leaves the installation without an executable. "ping" is
+        # used for the delay because "timeout" fails without console input.
         batch_content = f"""@echo off
+setlocal
+set tries=0
 :wait
-timeout /t 1 /nobreak >nul
-del "{target}" 2>nul
-if exist "{target}" goto wait
-move /y "{downloaded_exe}" "{target}"
+move /y "{downloaded_exe}" "{target}" >nul 2>&1
+if not errorlevel 1 goto installed
+set /a tries+=1
+if %tries% GEQ 60 goto done
+ping -n 2 127.0.0.1 >nul
+goto wait
+:installed
 start "" "{target}"
+:done
 del "%~f0"
 """
         batch_script.write_text(batch_content, encoding="utf-8")
-        subprocess.Popen([str(batch_script)], creationflags=_NO_WINDOW)
+        subprocess.Popen(
+            ["cmd", "/c", str(batch_script)],
+            env=_launch_env(),
+            creationflags=_NO_WINDOW,
+        )
     else:
         # For non-Windows (not our target but kept for completeness)
         downloaded_exe.replace(target)
