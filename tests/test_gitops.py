@@ -140,6 +140,33 @@ def test_pull_success() -> None:
     assert result.status.changed == 0
 
 
+def test_pull_message_summarizes_diffstat() -> None:
+    diffstat = "\n".join(f" file{i}.py | {i} +{'+-' * (i % 5)}" for i in range(40))
+
+    def fake_run(cmd: list[str], **_kwargs: object) -> MagicMock:
+        args = tuple(cmd[1:])
+        if args == ("pull", "--ff-only"):
+            stdout = f"Updating 1111111..2222222\nFast-forward\n{diffstat}\n"
+            return MagicMock(returncode=0, stdout=stdout, stderr="")
+        if args == ("rev-parse", "--abbrev-ref", "HEAD"):
+            return MagicMock(returncode=0, stdout="main\n", stderr="")
+        if args == ("status", "--porcelain", "-uall"):
+            return MagicMock(returncode=0, stdout="", stderr="")
+        if args == ("remote", "get-url", "origin"):
+            return MagicMock(returncode=0, stdout="", stderr="")
+        if args == ("rev-parse", "--abbrev-ref", "@{upstream}"):
+            return MagicMock(returncode=0, stdout="origin/main\n", stderr="")
+        if args[0] == "rev-list":
+            return MagicMock(returncode=0, stdout="0\n", stderr="")
+        raise AssertionError(args)
+
+    with patch("mugitus.gitops.service.subprocess.run", side_effect=fake_run):
+        result = pull(Path("."))
+    assert result.ok is True
+    assert result.message == "Updating 1111111..2222222 (fast-forward)"
+    assert "\n" not in result.message
+
+
 def test_git_missing_executable(tmp_path: Path) -> None:
     with patch(
         "mugitus.gitops.service.subprocess.run",
