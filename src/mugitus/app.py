@@ -59,6 +59,7 @@ from mugitus.gitops.service import (
     list_changed_files,
 )
 from mugitus.theme import apply_theme, set_widget_role
+from mugitus.updater import consume_update_failure
 from mugitus.widgets.repo_list import RepoListContainer
 from mugitus.widgets.repo_row import BusyAction, RepoRowWidget
 from mugitus.widgets.spinner import ButtonBusySpinner, paint_progress_ring
@@ -890,6 +891,10 @@ def run(argv: list[str] | None = None, db_path: Path | None = None) -> int:
         return 0
 
     window.show()
+    update_failure = consume_update_failure()
+    if update_failure:
+        window.show_status("Update failed", 8000)
+        QMessageBox.warning(window, "Update Failed", update_failure)
     try:
         return app.exec()
     finally:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import ssl
@@ -26,6 +27,11 @@ RELEASE_DOWNLOAD_URL = (
     f"https://github.com/{REPO_OWNER}/{REPO_NAME}/releases/latest/download/mugitus.exe"
 )
 ASSET_NAME = "mugitus.exe"
+UPDATE_SCRIPT_NAME = "mugitus_update.bat"
+UPDATE_LOG_NAME = "mugitus_update.log"
+UPDATE_SRC_ENV = "MUGITUS_UPDATE_SRC"
+UPDATE_DST_ENV = "MUGITUS_UPDATE_DST"
+UPDATE_LOG_ENV = "MUGITUS_UPDATE_LOG"
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
@@ -203,7 +209,15 @@ def download_latest_release(
                         )
 
         if dest.stat().st_size == 0:
+            dest.unlink(missing_ok=True)
             raise UpdateError("Downloaded file is empty")
+        with open(dest, "rb") as f:
+            magic = f.read(2)
+        if magic != b"MZ":
+            dest.unlink(missing_ok=True)
+            raise UpdateError(
+                "Downloaded file is not a Windows executable (the release asset looks corrupted)"
+            )
         return dest
     except HTTPError as exc:
         if dest.exists():
@@ -242,6 +256,52 @@ def _launch_env() -> dict[str, str]:
     return env
 
 
+def _update_log_path() -> Path:
+    return Path(tempfile.gettempdir()) / UPDATE_LOG_NAME
+
+
+def consume_update_failure() -> str | None:
+    """Return the failure note left by the update script, if any, and delete it."""
+    path = _update_log_path()
+    try:
+        note = path.read_text(encoding="utf-8", errors="replace").strip()
+    except OSError:
+        return None
+    with contextlib.suppress(OSError):
+        path.unlink()
+    return note or None
+
+
+# The script is pure ASCII and never contains a path: cmd.exe reads a .bat file
+# in the console code page, so a non-ASCII install path baked into it as UTF-8
+# (e.g. a Cyrillic Desktop folder like "Рабочий стол") becomes mojibake and the
+# move fails silently. Paths are passed via the environment instead - cmd
+# expands environment variables as Unicode, so any path survives.
+_UPDATE_SCRIPT = f"""@echo off
+setlocal
+del "%{UPDATE_LOG_ENV}%" >nul 2>&1
+cd /d "%~dp0"
+set tries=0
+:wait
+move /y "%{UPDATE_SRC_ENV}%" "%{UPDATE_DST_ENV}%" >nul 2>&1
+if not errorlevel 1 goto installed
+set /a tries+=1
+if %tries% GEQ 60 goto failed
+ping -n 2 127.0.0.1 >nul
+goto wait
+:installed
+start "" "%{UPDATE_DST_ENV}%"
+goto done
+:failed
+> "%{UPDATE_LOG_ENV}%" echo Could not replace "%{UPDATE_DST_ENV}%"
+>> "%{UPDATE_LOG_ENV}%" echo The file stayed locked for a minute, so the update was not installed.
+>> "%{UPDATE_LOG_ENV}%" echo Download the new version manually: https://github.com/{REPO_OWNER}/{REPO_NAME}/releases/latest
+start "" "%{UPDATE_DST_ENV}%"
+:done
+del "%~f0"
+"""
+
+
 def install_update(downloaded_exe: Path) -> None:
     """Replace the current executable with the downloaded one."""
     if not is_frozen():
@@ -252,29 +312,18 @@ def install_update(downloaded_exe: Path) -> None:
     # On Windows, we can't replace a running executable directly.
     # Use a batch script to replace after exit.
     if sys.platform == "win32":
-        batch_script = Path(tempfile.gettempdir()) / "mugitus_update.bat"
+        batch_script = Path(tempfile.gettempdir()) / UPDATE_SCRIPT_NAME
         # Retry the move (instead of deleting the old exe first) so a failed
         # swap never leaves the installation without an executable. "ping" is
         # used for the delay because "timeout" fails without console input.
-        batch_content = f"""@echo off
-setlocal
-set tries=0
-:wait
-move /y "{downloaded_exe}" "{target}" >nul 2>&1
-if not errorlevel 1 goto installed
-set /a tries+=1
-if %tries% GEQ 60 goto done
-ping -n 2 127.0.0.1 >nul
-goto wait
-:installed
-start "" "{target}"
-:done
-del "%~f0"
-"""
-        batch_script.write_text(batch_content, encoding="utf-8")
+        batch_script.write_text(_UPDATE_SCRIPT, encoding="ascii")
+        env = _launch_env()
+        env[UPDATE_SRC_ENV] = str(downloaded_exe)
+        env[UPDATE_DST_ENV] = str(target)
+        env[UPDATE_LOG_ENV] = str(_update_log_path())
         subprocess.Popen(
             ["cmd", "/c", str(batch_script)],
-            env=_launch_env(),
+            env=env,
             creationflags=_NO_WINDOW,
         )
     else:
