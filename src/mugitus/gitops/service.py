@@ -151,10 +151,26 @@ def pull(path: Path) -> GitResult:
     try:
         result = _run(["pull", "--ff-only"], path)
         status = fetch_status(path, fetch=False)
-        message = result.stdout.strip() or result.stderr.strip() or "Pull completed"
+        message = _pull_message(result.stdout, result.stderr)
         return GitResult(ok=True, message=message, status=status)
     except GitError as exc:
         return GitResult(ok=False, message=str(exc) or exc.stderr)
+
+
+def _pull_message(stdout: str, stderr: str) -> str:
+    """Summarize pull output without the multi-line diffstat."""
+    text = stdout.strip() or stderr.strip()
+    if not text:
+        return "Pull completed"
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    if any("Already up to date" in line for line in lines[:3]):
+        return "Already up to date"
+    if any(line == "Fast-forward" for line in lines[:3]):
+        updating = next((line for line in lines[:3] if line.startswith("Updating ")), "")
+        if updating:
+            return f"{updating} (fast-forward)"
+        return "Fast-forward"
+    return lines[0]
 
 
 def _upstream(path: Path) -> str | None:

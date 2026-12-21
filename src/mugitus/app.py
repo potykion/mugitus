@@ -33,6 +33,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QStatusBar,
     QVBoxLayout,
     QWidget,
@@ -70,6 +71,15 @@ from mugitus.workers import (
 )
 
 LOCAL_POLL_INTERVAL_MS = 30_000
+STATUS_MAX_LENGTH = 300
+
+
+def _single_line_status(message: str, limit: int = STATUS_MAX_LENGTH) -> str:
+    """Collapse git multi-line output into one bounded status-bar line."""
+    text = " ".join(message.split())
+    if len(text) > limit:
+        text = text[: limit - 1].rstrip() + "…"
+    return text
 
 
 class MainWindow(QMainWindow):
@@ -159,6 +169,11 @@ class MainWindow(QMainWindow):
 
         self.status_label = QLabel("")
         self.status_label.setObjectName("statusLabel")
+        self.status_label.setWordWrap(False)
+        self.status_label.setSizePolicy(
+            QSizePolicy.Policy.Ignored,
+            QSizePolicy.Policy.Fixed,
+        )
         self.status_label.setTextInteractionFlags(
             Qt.TextInteractionFlag.TextSelectableByMouse
             | Qt.TextInteractionFlag.TextSelectableByKeyboard
@@ -170,6 +185,10 @@ class MainWindow(QMainWindow):
         self.version_label = QLabel(f"v{__version__}")
         self.version_label.setObjectName("versionLabel")
         self.statusBar().addPermanentWidget(self.version_label)
+
+        self._status_clear_timer = QTimer(self)
+        self._status_clear_timer.setSingleShot(True)
+        self._status_clear_timer.timeout.connect(self.status_label.clear)
 
         self.add_button.clicked.connect(self._on_add_repository)
         self.check_button.clicked.connect(self._on_check_updates)
@@ -504,8 +523,12 @@ class MainWindow(QMainWindow):
             self.show_status("Update failed", 5000)
 
     def show_status(self, message: str, timeout: int = 0) -> None:
-        self.status_label.setText(message)
-        self.statusBar().showMessage(message, timeout)
+        text = _single_line_status(message)
+        self.status_label.setText(text)
+        self._status_clear_timer.stop()
+        if timeout > 0:
+            self._status_clear_timer.start(timeout)
+        self.statusBar().showMessage(text, timeout)
 
     def _show_status_context_menu(self, position: QPoint) -> None:
         menu = QMenu(self)

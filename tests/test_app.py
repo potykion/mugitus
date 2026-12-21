@@ -657,3 +657,26 @@ def test_on_update_app_starts_download_worker(qtbot, db_factory: SessionFactory)
     assert not window.update_app_action.isEnabled()
     assert not window.check_app_updates_action.isEnabled()
     assert window._update_spinner_timer.isActive()
+
+
+def test_show_status_stays_single_line_and_clears(  # type: ignore[no-untyped-def]
+    qtbot, db_factory: SessionFactory
+) -> None:
+    with patch.object(MainWindow, "_on_check_updates"):
+        window = MainWindow(session_factory=db_factory)
+    qtbot.addWidget(window)
+    window.resize(900, 600)
+    window.show()
+
+    diffstat = "\n".join(f" lglz-front/src/file{i}.ts | {i} ++++" for i in range(200))
+    window.show_status(f"Fast-forward\n{diffstat}", 50)
+
+    assert "\n" not in window.status_label.text()
+    assert "\n" not in window.statusBar().currentMessage()
+    assert len(window.status_label.text()) <= 300
+    assert window.status_label.height() < 40
+    assert window.statusBar().height() < 60
+
+    qtbot.wait(150)
+    assert window.status_label.text() == ""
+    assert window.statusBar().currentMessage() == ""
