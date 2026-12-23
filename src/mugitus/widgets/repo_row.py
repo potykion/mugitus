@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
 
 from mugitus.gitops.service import RemoteHost, browse_url_for_remote, remote_host_kind
 from mugitus.icons import svg_icon
-from mugitus.theme import set_has_commits, set_widget_role
+from mugitus.theme import active_palette, set_has_commits, set_widget_role
 from mugitus.widgets.spinner import ButtonBusySpinner
 
 BusyAction = Literal["pull", "push", "check"]
@@ -27,7 +27,6 @@ REPO_ID_MIME = "application/x-mugitus-repo-id"
 _LINK_BUTTON_HEIGHT = 24
 _LINK_BUTTON_WIDTH = 26
 _LINK_ICON_SIZE = QSize(16, 16)
-_LINK_ICON_COLOR = "#475569"
 
 
 class RepoRowWidget(QFrame):
@@ -92,27 +91,23 @@ class RepoRowWidget(QFrame):
         self.folder_button = QPushButton()
         self.folder_button.setObjectName(f"folderButton_{repo_id}")
         self.folder_button.setToolTip(f"Open in file manager\n{path}")
-        self.folder_button.setIcon(svg_icon("folder", _LINK_ICON_COLOR))
         self.folder_button.setIconSize(_LINK_ICON_SIZE)
         set_widget_role(self.folder_button, "linkAction")
 
         self.github_button = QPushButton()
         self.github_button.setObjectName(f"githubButton_{repo_id}")
-        self.github_button.setIcon(svg_icon("github", _LINK_ICON_COLOR))
         self.github_button.setIconSize(_LINK_ICON_SIZE)
         set_widget_role(self.github_button, "linkAction")
         self.github_button.setVisible(False)
 
         self.bitbucket_button = QPushButton()
         self.bitbucket_button.setObjectName(f"bitbucketButton_{repo_id}")
-        self.bitbucket_button.setIcon(svg_icon("bitbucket", _LINK_ICON_COLOR))
         self.bitbucket_button.setIconSize(_LINK_ICON_SIZE)
         set_widget_role(self.bitbucket_button, "linkAction")
         self.bitbucket_button.setVisible(False)
 
         self.web_button = QPushButton()
         self.web_button.setObjectName(f"webButton_{repo_id}")
-        self.web_button.setIcon(svg_icon("external-link", _LINK_ICON_COLOR))
         self.web_button.setIconSize(_LINK_ICON_SIZE)
         set_widget_role(self.web_button, "linkAction")
         self.web_button.setVisible(False)
@@ -172,11 +167,13 @@ class RepoRowWidget(QFrame):
             button.setFixedHeight(26)
         self.more_button.setFixedWidth(22)
 
+        palette = active_palette()
         self._spinners: dict[BusyAction, ButtonBusySpinner] = {
-            "pull": ButtonBusySpinner(self.pull_button, color="#1d4ed8"),
-            "push": ButtonBusySpinner(self.push_button, color="#0f766e"),
-            "check": ButtonBusySpinner(self.check_button, color="#334155"),
+            "pull": ButtonBusySpinner(self.pull_button, color=palette.spinner_pull),
+            "push": ButtonBusySpinner(self.push_button, color=palette.spinner_push),
+            "check": ButtonBusySpinner(self.check_button, color=palette.spinner_check),
         }
+        self.apply_theme()
 
         buttons.addWidget(self.changes_button)
         buttons.addWidget(self.pull_button)
@@ -212,6 +209,18 @@ class RepoRowWidget(QFrame):
         self.push_button.clicked.connect(lambda: self.push_clicked.emit(self.repo_id))
         self.check_button.clicked.connect(lambda: self.check_clicked.emit(self.repo_id))
         self.more_button.clicked.connect(self._show_more_menu)
+
+    def apply_theme(self) -> None:
+        """Recolor theme-dependent icons and spinner rings."""
+        palette = active_palette()
+        color = palette.link_icon
+        self.folder_button.setIcon(svg_icon("folder", color))
+        self.github_button.setIcon(svg_icon("github", color))
+        self.bitbucket_button.setIcon(svg_icon("bitbucket", color))
+        self.web_button.setIcon(svg_icon("external-link", color))
+        self._spinners["pull"].set_color(palette.spinner_pull)
+        self._spinners["push"].set_color(palette.spinner_push)
+        self._spinners["check"].set_color(palette.spinner_check)
 
     @property
     def repo_path(self) -> str:

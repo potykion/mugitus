@@ -14,6 +14,7 @@ from mugitus.db.session import SessionFactory
 from mugitus.db.store import add_repository, list_repositories
 from mugitus.dwm import hex_to_colorref
 from mugitus.gitops.service import GitResult, RepoStatus
+from mugitus.theme import LIGHT_PALETTE, active_palette, build_stylesheet, load_theme_mode
 
 
 def test_version() -> None:
@@ -60,9 +61,44 @@ def test_create_app_with_temp_db(qtbot, tmp_path: Path) -> None:  # type: ignore
     qtbot.addWidget(window)
     assert window.findChild(QLabel, "emptyLabel") is not None
     assert app.styleSheet()
+    assert active_palette().is_dark is True
+    assert app.styleSheet() == build_stylesheet(active_palette())
     # Offscreen / headless Qt often keeps ColorScheme.Unknown even after setColorScheme.
     scheme = app.styleHints().colorScheme()
-    assert scheme in {Qt.ColorScheme.Light, Qt.ColorScheme.Unknown}
+    assert scheme in {Qt.ColorScheme.Dark, Qt.ColorScheme.Unknown}
+
+
+def test_theme_menu_switches_and_persists(qtbot, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+    with patch.object(MainWindow, "_on_check_updates"):
+        app, window = create_app([], db_path=tmp_path / "app.db")
+    qtbot.addWidget(window)
+
+    def current_mode() -> str:
+        return window._theme_mode
+
+    assert current_mode() == "dark"
+    assert window.theme_dark_action.isChecked()
+    assert window.theme_light_action.isCheckable()
+    assert window.theme_system_action.isCheckable()
+
+    window.theme_light_action.trigger()
+    assert current_mode() == "light"
+    assert window.theme_light_action.isChecked()
+    assert not window.theme_dark_action.isChecked()
+    assert active_palette().is_dark is False
+    assert app.styleSheet() == build_stylesheet(LIGHT_PALETTE)
+    assert load_theme_mode() == "light"
+    assert window.statusBar().currentMessage() == "Theme: Light"
+
+    window.theme_system_action.trigger()
+    assert current_mode() == "system"
+    assert window.theme_system_action.isChecked()
+    assert load_theme_mode() == "system"
+
+    window.theme_dark_action.trigger()
+    assert current_mode() == "dark"
+    assert active_palette().is_dark is True
+    assert load_theme_mode() == "dark"
 
 
 def test_add_repository_via_dialog(qtbot, db_factory: SessionFactory, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]

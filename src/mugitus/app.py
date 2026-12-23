@@ -9,6 +9,7 @@ from pathlib import Path
 from PySide6.QtCore import QEvent, QPoint, QRectF, QSize, Qt, QThreadPool, QTimer, QUrl
 from PySide6.QtGui import (
     QAction,
+    QActionGroup,
     QColor,
     QDesktopServices,
     QIcon,
@@ -49,7 +50,6 @@ from mugitus.db.store import (
     reorder_repositories,
     update_counts,
 )
-from mugitus.dwm import apply_caption_colors
 from mugitus.gitops.service import (
     GitError,
     GitResult,
@@ -58,7 +58,15 @@ from mugitus.gitops.service import (
     is_git_repo,
     list_changed_files,
 )
-from mugitus.theme import apply_theme, set_widget_role
+from mugitus.theme import (
+    ThemeMode,
+    active_palette,
+    apply_theme,
+    apply_window_frame,
+    load_theme_mode,
+    save_theme_mode,
+    set_widget_role,
+)
 from mugitus.updater import consume_update_failure
 from mugitus.widgets.repo_list import RepoListContainer
 from mugitus.widgets.repo_row import BusyAction, RepoRowWidget
@@ -133,12 +141,15 @@ class MainWindow(QMainWindow):
         self.check_button = QPushButton("Check for Updates")
         self.check_button.setObjectName("checkUpdatesButton")
         self.check_button.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._check_spinner = ButtonBusySpinner(self.check_button, color="#334155")
+        palette = active_palette()
+        self._check_spinner = ButtonBusySpinner(self.check_button, color=palette.spinner_check)
         self.update_all_button = QPushButton("Update All")
         self.update_all_button.setObjectName("updateAllButton")
         self.update_all_button.setToolTip("Pull incoming changes for all repositories")
         self.update_all_button.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._update_all_spinner = ButtonBusySpinner(self.update_all_button, color="#ffffff")
+        self._update_all_spinner = ButtonBusySpinner(
+            self.update_all_button, color=palette.on_primary
+        )
         toolbar.addWidget(self.check_button)
         toolbar.addWidget(self.update_all_button)
         toolbar.addWidget(self.add_button)
@@ -207,6 +218,35 @@ class MainWindow(QMainWindow):
 
     def _setup_menu(self) -> None:
         settings_menu = self.menuBar().addMenu("&Settings")
+
+        self._theme_mode: ThemeMode = load_theme_mode()
+        self._theme_actions: dict[ThemeMode, QAction] = {}
+        self._theme_group = QActionGroup(self)
+        self._theme_group.setExclusive(True)
+        theme_menu = settings_menu.addMenu("Theme")
+        theme_menu.setObjectName("themeMenu")
+        theme_options: tuple[tuple[ThemeMode, str], ...] = (
+            ("light", "Light"),
+            ("dark", "Dark"),
+            ("system", "System"),
+        )
+        for mode, label in theme_options:
+            action = QAction(label, self)
+            action.setObjectName(f"theme{mode.capitalize()}Action")
+            action.setCheckable(True)
+            action.setChecked(mode == self._theme_mode)
+            action.triggered.connect(
+                lambda _checked=False, selected=mode: self._on_theme_selected(selected)
+            )
+            self._theme_group.addAction(action)
+            theme_menu.addAction(action)
+            self._theme_actions[mode] = action
+        self.theme_light_action = self._theme_actions["light"]
+        self.theme_dark_action = self._theme_actions["dark"]
+        self.theme_system_action = self._theme_actions["system"]
+
+        settings_menu.addSeparator()
+
         self.launch_at_startup_action = QAction("Launch at Windows startup", self)
         self.launch_at_startup_action.setObjectName("launchAtStartupAction")
         self.launch_at_startup_action.setCheckable(True)
@@ -251,6 +291,26 @@ class MainWindow(QMainWindow):
             "https://github.com/potykion/mugitus",
         )
 
+    def _on_theme_selected(self, mode: ThemeMode) -> None:
+        self._theme_actions[mode].setChecked(True)
+        if mode == self._theme_mode:
+            return
+        self._theme_mode = mode
+        app = QApplication.instance()
+        if isinstance(app, QApplication):
+            apply_theme(app, mode)
+        save_theme_mode(mode)
+        self._refresh_theme_widgets()
+        apply_window_frame(self)
+        self.show_status(f"Theme: {mode.capitalize()}", 2500)
+
+    def _refresh_theme_widgets(self) -> None:
+        palette = active_palette()
+        self._check_spinner.set_color(palette.spinner_check)
+        self._update_all_spinner.set_color(palette.on_primary)
+        for row in self._rows.values():
+            row.apply_theme()
+
     def _on_launch_at_startup_toggled(self, checked: bool) -> None:
         try:
             autostart.set_enabled(checked)
@@ -265,7 +325,7 @@ class MainWindow(QMainWindow):
 
     def showEvent(self, event: QShowEvent) -> None:
         super().showEvent(event)
-        apply_caption_colors(self)
+        apply_window_frame(self)
 
     def changeEvent(self, event: QEvent) -> None:
         super().changeEvent(event)
@@ -485,7 +545,7 @@ class MainWindow(QMainWindow):
             QPainter(pixmap),
             QRectF(0, 0, 14, 14),
             angle=self._update_spinner_angle,
-            color=QColor("#334155"),
+            color=QColor(active_palette().spinner_check),
             pen_width=2.0,
         )
         self.update_app_action.setIcon(QIcon(pixmap))
@@ -628,7 +688,7 @@ class MainWindow(QMainWindow):
         delete_shortcut.activated.connect(delete_selected)
 
         _ = dialog.winId()
-        apply_caption_colors(dialog)
+        apply_window_frame(dialog)
         dialog.exec()
         if deleted_any:
             self._start_status_check(repo_id, path, fetch=False, silent=True)
@@ -848,7 +908,7 @@ def create_app(
     existing = QApplication.instance()
     app = existing if isinstance(existing, QApplication) else QApplication(argv or sys.argv)
     app.setApplicationVersion(__version__)
-    apply_theme(app)
+    apply_theme(app, load_theme_mode())
     icon = _app_icon()
     if not icon.isNull():
         app.setWindowIcon(icon)
@@ -871,7 +931,7 @@ def run(argv: list[str] | None = None, db_path: Path | None = None) -> int:
     _set_windows_app_id()
     with contextlib.suppress(OSError):
         autostart.sync_if_enabled()
-    apply_theme(app)
+    apply_theme(app, load_theme_mode())
     icon = _app_icon()
     if not icon.isNull():
         app.setWindowIcon(icon)

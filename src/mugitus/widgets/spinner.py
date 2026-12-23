@@ -144,6 +144,12 @@ class ButtonBusySpinner(QObject):
         if not self._busy:
             self._button.setText(text)
 
+    def set_color(self, color: str) -> None:
+        """Recolor the spinner ring (e.g. after a theme switch)."""
+        self._color = QColor(color)
+        if self._busy:
+            self._tick()
+
     def _tick(self) -> None:
         self._angle = (self._angle + 8.0) % 360.0
         pixmap = QPixmap(self._icon_size, self._icon_size)

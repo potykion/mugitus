@@ -33,6 +33,7 @@ def apply_caption_colors(
     background: str = _CAPTION_BG,
     text: str = _CAPTION_TEXT,
     border: str | None = None,
+    dark: bool = False,
 ) -> bool:
     """Tint the native caption/border to match the app background.
 
@@ -56,8 +57,8 @@ def apply_caption_colors(
     dwm = ctypes.WinDLL("dwmapi")
     ok = True
 
-    # Keep the native title bar light even when Windows itself is dark.
-    dark_mode = c_int(0)
+    # Keep the native title bar in sync with the selected app theme.
+    dark_mode = c_int(1 if dark else 0)
     dark_attr = c_int(_DWMWA_USE_IMMERSIVE_DARK_MODE)
     if int(dwm.DwmSetWindowAttribute(hwnd, dark_attr, byref(dark_mode), sizeof(dark_mode))) != 0:
         ok = False
