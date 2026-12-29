@@ -83,3 +83,4 @@ Lockfile: `uv.lock` — всегда коммитить. Зависимости 
 8. Кнопка Update All — `pull --ff-only` для всех репо с `behind > 0` (пропускает busy и up-to-date; ждёт завершения remote check)
 9. В строке репо на одной линии с названием — кнопки-иконки: папка (открыть в проводнике, полный путь в тултипе), GitHub, Bitbucket и «внешняя ссылка» (любой другой хост); тип хоста считает `remote_host_kind()` в `gitops/service.py`, SVG-ассеты (`resources/icons/*.svg`) рендерит в тонированный `QIcon` модуль `icons.py` (нужен `PySide6.QtSvg`)
 10. Settings → Theme → Light / Dark / System (по умолчанию Dark); выбор сохраняется в QSettings; иконки ссылок, спиннеры и DWM caption перекрашиваются на лету
+11. Кнопка-иконка терминала в строке репо (`terminalButton_{id}`) — открывает терминал в каталоге репо (`mugitus/terminal.py`: Windows Terminal → PowerShell → cmd, macOS Terminal, Linux-эмуляторы по списку)

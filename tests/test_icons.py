@@ -15,7 +15,7 @@ def qt_app(qapp: QApplication) -> QApplication:
     return qapp
 
 
-@pytest.mark.parametrize("name", ["github", "bitbucket", "folder", "external-link"])
+@pytest.mark.parametrize("name", ["github", "bitbucket", "folder", "terminal", "external-link"])
 def test_svg_icon_renders(qt_app: QApplication, name: str) -> None:
     icon = svg_icon(name, "#475569")
     assert isinstance(icon, QIcon)

@@ -269,6 +269,28 @@ def test_folder_button_opens_file_manager(  # type: ignore[no-untyped-def]
     assert Path(opened.toLocalFile()) == repo_dir
 
 
+def test_terminal_button_opens_terminal(  # type: ignore[no-untyped-def]
+    qtbot, db_factory: SessionFactory, tmp_path: Path
+) -> None:
+    repo_dir = tmp_path / "terminal-repo"
+    repo_dir.mkdir()
+    with db_factory() as session:
+        repo = add_repository(session, repo_dir)
+        repo_id = repo.id
+        session.commit()
+
+    with patch.object(MainWindow, "_on_check_updates"):
+        window = MainWindow(session_factory=db_factory)
+    qtbot.addWidget(window)
+    row = window._rows[repo_id]
+    assert not row.terminal_button.icon().isNull()
+
+    with patch("mugitus.widgets.repo_row.open_terminal") as open_term:
+        qtbot.mouseClick(row.terminal_button, Qt.MouseButton.LeftButton)
+
+    open_term.assert_called_once_with(str(repo_dir))
+
+
 def test_github_button_opens_browser(qtbot, db_factory: SessionFactory, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
     repo_dir = tmp_path / "origin-repo"
     repo_dir.mkdir()

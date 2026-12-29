@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
 
 from mugitus.gitops.service import RemoteHost, browse_url_for_remote, remote_host_kind
 from mugitus.icons import svg_icon
+from mugitus.terminal import open_terminal
 from mugitus.theme import active_palette, set_has_commits, set_widget_role
 from mugitus.widgets.spinner import ButtonBusySpinner
 
@@ -94,6 +95,12 @@ class RepoRowWidget(QFrame):
         self.folder_button.setIconSize(_LINK_ICON_SIZE)
         set_widget_role(self.folder_button, "linkAction")
 
+        self.terminal_button = QPushButton()
+        self.terminal_button.setObjectName(f"terminalButton_{repo_id}")
+        self.terminal_button.setToolTip(f"Open terminal\n{path}")
+        self.terminal_button.setIconSize(_LINK_ICON_SIZE)
+        set_widget_role(self.terminal_button, "linkAction")
+
         self.github_button = QPushButton()
         self.github_button.setObjectName(f"githubButton_{repo_id}")
         self.github_button.setIconSize(_LINK_ICON_SIZE)
@@ -114,6 +121,7 @@ class RepoRowWidget(QFrame):
 
         for button in (
             self.folder_button,
+            self.terminal_button,
             self.github_button,
             self.bitbucket_button,
             self.web_button,
@@ -123,6 +131,7 @@ class RepoRowWidget(QFrame):
             button.setFixedSize(_LINK_BUTTON_WIDTH, _LINK_BUTTON_HEIGHT)
 
         links.addWidget(self.folder_button)
+        links.addWidget(self.terminal_button)
         links.addWidget(self.github_button)
         links.addWidget(self.bitbucket_button)
         links.addWidget(self.web_button)
@@ -201,6 +210,7 @@ class RepoRowWidget(QFrame):
         self.clear_error()
 
         self.folder_button.clicked.connect(self._open_in_file_manager)
+        self.terminal_button.clicked.connect(self._open_in_terminal)
         self.github_button.clicked.connect(self._open_in_browser)
         self.bitbucket_button.clicked.connect(self._open_in_browser)
         self.web_button.clicked.connect(self._open_in_browser)
@@ -215,6 +225,7 @@ class RepoRowWidget(QFrame):
         palette = active_palette()
         color = palette.link_icon
         self.folder_button.setIcon(svg_icon("folder", color))
+        self.terminal_button.setIcon(svg_icon("terminal", color))
         self.github_button.setIcon(svg_icon("github", color))
         self.bitbucket_button.setIcon(svg_icon("bitbucket", color))
         self.web_button.setIcon(svg_icon("external-link", color))
@@ -266,6 +277,9 @@ class RepoRowWidget(QFrame):
 
     def _open_in_file_manager(self) -> None:
         QDesktopServices.openUrl(QUrl.fromLocalFile(self._repo_path))
+
+    def _open_in_terminal(self) -> None:
+        open_terminal(self._repo_path)
 
     def _open_in_browser(self) -> None:
         if self._origin_browse is not None:
