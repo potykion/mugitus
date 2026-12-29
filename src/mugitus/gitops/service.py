@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import codecs
+import os
 import shutil
 import subprocess
 import sys
@@ -235,6 +236,10 @@ def _run(
     *,
     check: bool = True,
 ) -> subprocess.CompletedProcess[str]:
+    # A GUI app has no terminal to answer git's fallback credential prompts:
+    # fail instead of hanging on stdin when the credential helper fails.
+    env = os.environ.copy()
+    env["GIT_TERMINAL_PROMPT"] = "0"
     try:
         completed = subprocess.run(
             ["git", *args],
@@ -244,6 +249,8 @@ def _run(
             encoding="utf-8",
             errors="replace",
             check=False,
+            stdin=subprocess.DEVNULL,
+            env=env,
             creationflags=_CREATIONFLAGS,
         )
     except FileNotFoundError as exc:

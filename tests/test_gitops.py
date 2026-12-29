@@ -40,6 +40,16 @@ def test_run_hides_console_on_windows(tmp_path: Path) -> None:
     assert run.call_args.kwargs.get("creationflags") == expected
 
 
+def test_run_disables_interactive_prompts(tmp_path: Path) -> None:
+    completed = MagicMock(returncode=0, stdout="true\n", stderr="")
+    with patch("mugitus.gitops.service.subprocess.run", return_value=completed) as run:
+        assert is_git_repo(tmp_path) is True
+
+    kwargs = run.call_args.kwargs
+    assert kwargs.get("stdin") == subprocess.DEVNULL
+    assert kwargs.get("env", {}).get("GIT_TERMINAL_PROMPT") == "0"
+
+
 def test_fetch_status_counts() -> None:
     responses = {
         ("fetch", "--prune"): MagicMock(returncode=0, stdout="", stderr=""),
