@@ -257,6 +257,46 @@ def _run(
         raise GitError("git executable not found on PATH") from exc
 
     if check and completed.returncode != 0:
-        detail = (completed.stderr or completed.stdout or "git command failed").strip()
-        raise GitError(detail, stderr=completed.stderr.strip())
+        raw = (completed.stderr or completed.stdout or "git command failed").strip()
+        raise GitError(_summarize_git_error(raw), stderr=completed.stderr.strip())
     return completed
+
+
+_MAX_ERROR_LEN = 240
+_HTML_MARKERS = (
+    "<!doctype html",
+    "<html",
+    "human verification",
+    "awswafcookiedomainlist",
+)
+
+
+def _summarize_git_error(detail: str) -> str:
+    """Turn noisy git/helper stderr into a short message safe for the UI."""
+    text = detail.strip() or "git command failed"
+    lowered = text.casefold()
+    if _looks_like_html(lowered):
+        if "oauth" in lowered or "bitbucket" in lowered or "human verification" in lowered:
+            return (
+                "Bitbucket blocked Git login with a browser verification page. "
+                "Retry later, or authenticate with a Bitbucket API token or SSH."
+            )
+        return "The remote server returned a web page instead of a Git response."
+
+    useful = [
+        line.strip()
+        for line in text.splitlines()
+        if line.strip() and not _is_stack_trace_line(line.strip())
+    ]
+    summary = useful[0] if useful else text.splitlines()[0].strip()
+    if len(summary) > _MAX_ERROR_LEN:
+        return summary[: _MAX_ERROR_LEN - 3] + "..."
+    return summary
+
+
+def _looks_like_html(lowered: str) -> bool:
+    return any(marker in lowered for marker in _HTML_MARKERS)
+
+
+def _is_stack_trace_line(line: str) -> bool:
+    return line.startswith(("at ", "в ", "---", "System.")) or "MoveNext()" in line

@@ -125,6 +125,55 @@ def test_push_failure_message() -> None:
     assert "rejected" in result.message
 
 
+_BITBUCKET_WAF_HTML = """\
+fatal: Unknown OAuth error: <!DOCTYPE html>
+<html lang="en">
+<head>
+    <title>Human Verification</title>
+    <script type="text/javascript">
+    window.awsWafCookieDomainList = ['bitbucket.org'];
+    </script>
+</head>
+</html>
+   в Atlassian.Bitbucket.BitbucketHostProvider.<GetRefreshedCredentials>d__15.MoveNext()
+"""
+
+
+def test_bitbucket_waf_html_error_is_summarized() -> None:
+    failed = MagicMock(returncode=128, stdout="", stderr=_BITBUCKET_WAF_HTML)
+    with patch("mugitus.gitops.service.subprocess.run", return_value=failed):
+        status = fetch_status(Path("."), fetch=True)
+
+    assert status.error is not None
+    assert "Bitbucket blocked Git login" in status.error
+    assert "<html" not in status.error.casefold()
+    assert "Human Verification" not in status.error
+    assert "awsWafCookieDomainList" not in status.error
+
+
+def test_generic_html_error_is_summarized() -> None:
+    failed = MagicMock(
+        returncode=128,
+        stdout="",
+        stderr="fatal: unable to access remote: <!DOCTYPE html><html><body>blocked</body></html>\n",
+    )
+    with patch("mugitus.gitops.service.subprocess.run", return_value=failed):
+        result = push(Path("."))
+
+    assert result.ok is False
+    assert result.message == "The remote server returned a web page instead of a Git response."
+
+
+def test_long_git_error_is_truncated() -> None:
+    failed = MagicMock(returncode=1, stdout="", stderr=("fatal: " + ("x" * 400) + "\n"))
+    with patch("mugitus.gitops.service.subprocess.run", return_value=failed):
+        result = push(Path("."))
+
+    assert result.ok is False
+    assert result.message.endswith("...")
+    assert len(result.message) == 240
+
+
 def test_pull_success() -> None:
     def fake_run(cmd: list[str], **_kwargs: object) -> MagicMock:
         args = tuple(cmd[1:])
